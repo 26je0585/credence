@@ -8,6 +8,13 @@
       "when": 1796630297868,
       "tag": "0000_large_stingray",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796654451488,
+      "tag": "0001_groovy_dorian_gray",
+      "breakpoints": true
     }
   ]
 }

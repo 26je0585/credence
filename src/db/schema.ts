@@ -6,6 +6,7 @@ import {
   varchar,
   text,
   timestamp,
+  index,
 } from "drizzle-orm/pg-core";
 
 // Event status options
@@ -99,3 +100,38 @@ export const registrations = pgTable("registrations", {
     .defaultNow()
     .notNull(),
 });
+
+// 4. Sessions table
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+
+    organizerId: uuid("organizer_id")
+      .notNull()
+      .references(() => organizers.id, { onDelete: "cascade" }),
+
+    tokenHash: varchar("token_hash", { length: 64 })
+      .notNull()
+      .unique(),
+
+    expiresAt: timestamp("expires_at", {
+      withTimezone: true,
+    }).notNull(),
+
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+    })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => ({
+    organizerIdIdx: index("sessions_organizer_id_idx").on(
+      table.organizerId
+    ),
+
+    expiresAtIdx: index("sessions_expires_at_idx").on(
+      table.expiresAt
+    ),
+  })
+);
