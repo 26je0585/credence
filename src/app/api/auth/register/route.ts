@@ -1,0 +1,94 @@
+
+import { NextRequest, NextResponse } from "next/server";
+import { hash } from "bcryptjs";
+import { z } from "zod";
+import { db } from "@/db";
+import { organizers } from "@/db/schema";
+
+// Validate the registration data
+const registerSchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  email: z.string().trim().email().max(255),
+  password: z
+    .string()
+    .min(8)
+    .refine(
+      (password) => new TextEncoder().encode(password).length <= 72,
+      "Password is too long"
+    ),
+});
+
+export async function POST(request: NextRequest) {
+  // Read the JSON sent by the frontend
+  let body: unknown;
+
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json(
+      { message: "Invalid JSON request" },
+      { status: 400 }
+    );
+  }
+
+  // Check whether the submitted data is valid
+  const validation = registerSchema.safeParse(body);
+
+  if (!validation.success) {
+    return NextResponse.json(
+      {
+        message: "Invalid registration details",
+        errors: validation.error.flatten().fieldErrors,
+      },
+      { status: 400 }
+    );
+  }
+
+  const { name, email, password } = validation.data;
+  const normalizedEmail = email.toLowerCase();
+
+  try {
+    // Convert the password into a secure hash
+    const passwordHash = await hash(password, 12);
+
+    // Create the organizer account
+    const result = await db
+      .insert(organizers)
+      .values({
+        name,
+        email: normalizedEmail,
+        passwordHash,
+      })
+      .onConflictDoNothing({
+        target: organizers.email,
+      })
+      .returning({
+        id: organizers.id,
+        name: organizers.name,
+        email: organizers.email,
+      });
+
+    // Check whether the email already exists
+    if (result.length === 0) {
+      return NextResponse.json(
+        { message: "An account with this email already exists" },
+        { status: 409 }
+      );
+    }
+
+    return NextResponse.json(
+      {
+        message: "Organizer registered successfully",
+        organizer: result[0],
+      },
+      { status: 201 }
+    );
+  } catch (error) {
+    console.error("Registration error:", error);
+
+    return NextResponse.json(
+      { message: "Registration failed. Please try again." },
+      { status: 500 }
+    );
+  }
+}
