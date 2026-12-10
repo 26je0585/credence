@@ -15,6 +15,13 @@
       "when": 1796654451488,
       "tag": "0001_groovy_dorian_gray",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796903370128,
+      "tag": "0002_add_registration_deadline",
+      "breakpoints": true
     }
   ]
 }

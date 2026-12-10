@@ -22,24 +22,18 @@ export const participantTypeEnum = pgEnum("participant_type", [
   "external",
 ]);
 
-// 1. Organizers table
+// Organizers table
 export const organizers = pgTable("organizers", {
   id: uuid("id").defaultRandom().primaryKey(),
-
   name: varchar("name", { length: 120 }).notNull(),
-
   email: varchar("email", { length: 255 }).notNull().unique(),
-
   passwordHash: text("password_hash").notNull(),
-
   createdAt: timestamp("created_at", {
     withTimezone: true,
-  })
-    .defaultNow()
-    .notNull(),
+  }).defaultNow().notNull(),
 });
 
-// 2. Events table
+// Events table
 export const events = pgTable("events", {
   id: uuid("id").defaultRandom().primaryKey(),
 
@@ -48,11 +42,8 @@ export const events = pgTable("events", {
     .references(() => organizers.id, { onDelete: "cascade" }),
 
   title: varchar("title", { length: 180 }).notNull(),
-
   slug: varchar("slug", { length: 200 }).notNull().unique(),
-
   description: text("description"),
-
   venue: varchar("venue", { length: 255 }),
 
   startsAt: timestamp("starts_at", {
@@ -63,22 +54,22 @@ export const events = pgTable("events", {
     withTimezone: true,
   }),
 
+  registrationDeadline: timestamp("registration_deadline", {
+    withTimezone: true,
+  }),
+
   status: eventStatusEnum("status").default("draft").notNull(),
 
   createdAt: timestamp("created_at", {
     withTimezone: true,
-  })
-    .defaultNow()
-    .notNull(),
+  }).defaultNow().notNull(),
 
   updatedAt: timestamp("updated_at", {
     withTimezone: true,
-  })
-    .defaultNow()
-    .notNull(),
+  }).defaultNow().notNull(),
 });
 
-// 3. Registrations table
+// Registrations table
 export const registrations = pgTable("registrations", {
   id: uuid("id").defaultRandom().primaryKey(),
 
@@ -87,7 +78,6 @@ export const registrations = pgTable("registrations", {
     .references(() => events.id, { onDelete: "cascade" }),
 
   attendeeName: varchar("attendee_name", { length: 160 }).notNull(),
-
   attendeeEmail: varchar("attendee_email", { length: 255 }).notNull(),
 
   participantType: participantTypeEnum("participant_type").notNull(),
@@ -96,12 +86,10 @@ export const registrations = pgTable("registrations", {
 
   createdAt: timestamp("created_at", {
     withTimezone: true,
-  })
-    .defaultNow()
-    .notNull(),
+  }).defaultNow().notNull(),
 });
 
-// 4. Sessions table
+// Sessions table
 export const sessions = pgTable(
   "sessions",
   {
@@ -111,9 +99,7 @@ export const sessions = pgTable(
       .notNull()
       .references(() => organizers.id, { onDelete: "cascade" }),
 
-    tokenHash: varchar("token_hash", { length: 64 })
-      .notNull()
-      .unique(),
+    tokenHash: varchar("token_hash", { length: 64 }).notNull().unique(),
 
     expiresAt: timestamp("expires_at", {
       withTimezone: true,
@@ -121,15 +107,12 @@ export const sessions = pgTable(
 
     createdAt: timestamp("created_at", {
       withTimezone: true,
-    })
-      .defaultNow()
-      .notNull(),
+    }).defaultNow().notNull(),
   },
   (table) => ({
     organizerIdIdx: index("sessions_organizer_id_idx").on(
       table.organizerId
     ),
-
     expiresAtIdx: index("sessions_expires_at_idx").on(
       table.expiresAt
     ),

@@ -1,3 +1,4 @@
+import Link from "next/link";
 
 const features = [
   {
@@ -61,33 +62,45 @@ export default function Home() {
       {/* Navigation */}
       <header className="border-b border-slate-200 bg-white">
         <nav className="mx-auto flex max-w-7xl items-center justify-between px-6 py-5">
-          <a href="#" className="flex items-center gap-3">
+          <Link href="/" className="flex items-center gap-3">
             <div className="grid size-10 place-items-center rounded-xl bg-slate-950 text-xl font-bold text-white">
               C
             </div>
+
             <span className="text-xl font-bold tracking-tight">
               Credence<span className="text-blue-600">.</span>
             </span>
-          </a>
+          </Link>
 
           <div className="hidden items-center gap-8 text-sm font-medium text-slate-600 md:flex">
             <a href="#features" className="hover:text-blue-600">
               Features
             </a>
+
             <a href="#how-it-works" className="hover:text-blue-600">
               How it works
             </a>
+
             <a href="#about" className="hover:text-blue-600">
               About
             </a>
           </div>
 
-          <a
-            href="#features"
-            className="rounded-xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white transition hover:bg-blue-700"
-          >
-            Explore Credence →
-          </a>
+          <div className="flex items-center gap-3">
+            <Link
+              href="/login"
+              className="rounded-xl px-3 py-3 text-sm font-semibold text-slate-700 transition hover:text-blue-600"
+            >
+              Sign in
+            </Link>
+
+            <Link
+              href="/register"
+              className="rounded-xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white transition hover:bg-blue-700"
+            >
+              Create account
+            </Link>
+          </div>
         </nav>
       </header>
 
@@ -113,19 +126,19 @@ export default function Home() {
             </p>
 
             <div className="mt-9 flex flex-wrap gap-4">
-              <a
-                href="#how-it-works"
+              <Link
+                href="/register"
                 className="rounded-xl bg-blue-600 px-7 py-4 font-semibold text-white shadow-lg shadow-blue-600/20 transition hover:bg-blue-700"
               >
-                Discover how it works →
-              </a>
+                Get started →
+              </Link>
 
-              <a
-                href="#features"
+              <Link
+                href="/login"
                 className="rounded-xl border border-slate-300 bg-white px-7 py-4 font-semibold text-slate-700 transition hover:border-blue-400"
               >
-                Explore features
-              </a>
+                Sign in
+              </Link>
             </div>
 
             <p className="mt-7 text-sm text-slate-500">
@@ -143,6 +156,7 @@ export default function Home() {
                   <p className="text-sm font-medium text-slate-500">
                     EVENT OVERVIEW
                   </p>
+
                   <h2 className="mt-2 text-xl font-bold">
                     Campus Innovation Summit
                   </h2>
@@ -156,6 +170,7 @@ export default function Home() {
               <div className="mt-8 grid grid-cols-2 gap-4">
                 <div className="rounded-2xl bg-blue-50 p-5">
                   <p className="text-sm text-slate-600">Registrations</p>
+
                   <p className="mt-2 text-3xl font-bold text-blue-700">
                     248
                   </p>
@@ -163,6 +178,7 @@ export default function Home() {
 
                 <div className="rounded-2xl bg-emerald-50 p-5">
                   <p className="text-sm text-slate-600">Checked in</p>
+
                   <p className="mt-2 text-3xl font-bold text-emerald-700">
                     176
                   </p>
@@ -185,7 +201,9 @@ export default function Home() {
                   <p className="text-xs font-semibold tracking-wider text-slate-400">
                     TICKET PREVIEW
                   </p>
+
                   <p className="mt-2 font-bold">Participant Ticket</p>
+
                   <p className="mt-1 text-sm text-slate-500">
                     Unique QR identification
                   </p>
@@ -205,15 +223,20 @@ export default function Home() {
       </section>
 
       {/* Features */}
-      <section id="features" className="border-y border-slate-200 bg-white py-24">
+      <section
+        id="features"
+        className="border-y border-slate-200 bg-white py-24"
+      >
         <div className="mx-auto max-w-7xl px-6">
           <div className="max-w-2xl">
             <p className="text-sm font-bold tracking-widest text-blue-600">
               WHAT CREDENCE OFFERS
             </p>
+
             <h2 className="mt-4 text-4xl font-bold tracking-tight">
               Everything your event needs.
             </h2>
+
             <p className="mt-5 leading-7 text-slate-600">
               A connected platform that makes event participation,
               attendance tracking and certificate verification easier.
