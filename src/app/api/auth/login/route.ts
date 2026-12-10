@@ -1,19 +1,22 @@
-
 import { NextRequest, NextResponse } from "next/server";
 import { compare } from "bcryptjs";
+import { randomBytes, createHash } from "node:crypto";
 import { z } from "zod";
 import { eq } from "drizzle-orm";
-import { db } from "@/db";
-import { organizers } from "@/db/schema";
 
-// Validate login information
+import { db } from "@/db";
+import { organizers, sessions } from "@/db/schema";
+import {
+  SESSION_COOKIE_NAME,
+  SESSION_DURATION_SECONDS,
+} from "@/lib/auth";
+
 const loginSchema = z.object({
   email: z.string().trim().email().max(255),
   password: z.string().min(1),
 });
 
 export async function POST(request: NextRequest) {
-  // Read the JSON sent by the frontend
   let body: unknown;
 
   try {
@@ -25,7 +28,6 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // Validate the submitted information
   const validation = loginSchema.safeParse(body);
 
   if (!validation.success) {
@@ -42,7 +44,6 @@ export async function POST(request: NextRequest) {
   const normalizedEmail = email.toLowerCase();
 
   try {
-    // Find the organizer using their email
     const result = await db
       .select()
       .from(organizers)
@@ -51,7 +52,6 @@ export async function POST(request: NextRequest) {
 
     const organizer = result[0];
 
-    // Use a generic message for invalid credentials
     if (!organizer) {
       return NextResponse.json(
         { message: "Invalid email or password" },
@@ -59,7 +59,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Compare the submitted password with its stored hash
     const passwordMatches = await compare(
       password,
       organizer.passwordHash
@@ -72,15 +71,47 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Return organizer details without exposing the password hash
-    return NextResponse.json({
-      message: "Credentials verified successfully",
+    // Generate a new random session token.
+    const sessionToken = randomBytes(32).toString("hex");
+
+    // Store only the SHA-256 hash in the database.
+    const tokenHash = createHash("sha256")
+      .update(sessionToken)
+      .digest("hex");
+
+    // The session will expire after seven days.
+    const expiresAt = new Date(
+      Date.now() + SESSION_DURATION_SECONDS * 1000
+    );
+
+    await db.insert(sessions).values({
+      organizerId: organizer.id,
+      tokenHash,
+      expiresAt,
+    });
+
+    const response = NextResponse.json({
+      message: "Login successful",
       organizer: {
         id: organizer.id,
         name: organizer.name,
         email: organizer.email,
       },
     });
+
+    // Tell the browser to store the session cookie.
+    response.cookies.set({
+      name: SESSION_COOKIE_NAME,
+      value: sessionToken,
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+      expires: expiresAt,
+      maxAge: SESSION_DURATION_SECONDS,
+    });
+
+    return response;
   } catch (error) {
     console.error("Login error:", error);
 
