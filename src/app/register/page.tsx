@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, type SubmitEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
@@ -14,7 +14,7 @@ export default function RegisterPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
-  async function handleRegister(event: FormEvent<HTMLFormElement>) {
+  async function handleRegister(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
 
     setError("");
@@ -47,6 +47,9 @@ export default function RegisterPage() {
       setLoading(false);
     }
   }
+
+  const inputClassName =
+    "w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-900 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12">
@@ -87,7 +90,7 @@ export default function RegisterPage() {
               maxLength={120}
               autoComplete="name"
               placeholder="Enter your name"
-              className="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+              className={inputClassName}
             />
           </div>
 
@@ -108,7 +111,7 @@ export default function RegisterPage() {
               maxLength={255}
               autoComplete="email"
               placeholder="you@example.com"
-              className="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+              className={inputClassName}
             />
           </div>
 
@@ -129,7 +132,7 @@ export default function RegisterPage() {
               minLength={8}
               autoComplete="new-password"
               placeholder="Create a password"
-              className="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+              className={inputClassName}
             />
 
             <p className="mt-2 text-xs text-slate-500">
