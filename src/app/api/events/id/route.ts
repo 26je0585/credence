@@ -39,12 +39,21 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    const parsedId = z.string().uuid().safeParse(id);
+
+    if (!parsedId.success) {
+      return NextResponse.json(
+        { error: "Invalid event ID" },
+        { status: 400 }
+      );
+    }
+
     const [event] = await db
       .select()
       .from(events)
       .where(
         and(
-          eq(events.id, id),
+          eq(events.id, parsedId.data),
           eq(events.organizerId, organizer.id)
         )
       )
@@ -88,6 +97,15 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
+    const parsedId = z.string().uuid().safeParse(id);
+
+    if (!parsedId.success) {
+      return NextResponse.json(
+        { error: "Invalid event ID" },
+        { status: 400 }
+      );
+    }
+
     const body: unknown = await request.json();
     const parsed = updateEventSchema.safeParse(body);
 
@@ -115,7 +133,7 @@ export async function PATCH(request: NextRequest) {
       .from(events)
       .where(
         and(
-          eq(events.id, id),
+          eq(events.id, parsedId.data),
           eq(events.organizerId, organizer.id)
         )
       )
@@ -156,6 +174,13 @@ export async function PATCH(request: NextRequest) {
           : null
         : existingEvent.registrationDeadline;
 
+    if (startsAt && startsAt <= new Date()) {
+      return NextResponse.json(
+        { error: "Event start time must be in the future" },
+        { status: 400 }
+      );
+    }
+
     if (startsAt && endsAt && endsAt <= startsAt) {
       return NextResponse.json(
         { error: "Event end time must be after start time" },
@@ -166,10 +191,26 @@ export async function PATCH(request: NextRequest) {
     if (
       registrationDeadline &&
       startsAt &&
-      registrationDeadline >= startsAt
+      (
+        registrationDeadline <= new Date() ||
+        registrationDeadline >= startsAt
+      )
     ) {
       return NextResponse.json(
-        { error: "Registration deadline must be before event start" },
+        {
+          error:
+            "Registration deadline must be in the future and before event start",
+        },
+        { status: 400 }
+      );
+    }
+
+    if (!startsAt || !endsAt || !registrationDeadline) {
+      return NextResponse.json(
+        {
+          error:
+            "Event start, event end, and registration deadline are required",
+        },
         { status: 400 }
       );
     }
@@ -185,7 +226,7 @@ export async function PATCH(request: NextRequest) {
       })
       .where(
         and(
-          eq(events.id, id),
+          eq(events.id, parsedId.data),
           eq(events.organizerId, organizer.id),
           eq(events.status, "draft")
         )
@@ -200,7 +241,10 @@ export async function PATCH(request: NextRequest) {
     }
 
     return NextResponse.json(
-      { message: "Event updated successfully", event: updatedEvent },
+      {
+        message: "Event updated successfully",
+        event: updatedEvent,
+      },
       { status: 200 }
     );
   } catch (error) {
@@ -208,6 +252,77 @@ export async function PATCH(request: NextRequest) {
 
     return NextResponse.json(
       { error: "Failed to update event" },
+      { status: 500 }
+    );
+  }
+}
+
+// Delete an event only if it belongs to the logged-in organizer
+// and is still a draft.
+export async function DELETE(request: NextRequest) {
+  try {
+    const organizer = await getCurrentOrganizer();
+
+    if (!organizer) {
+      return NextResponse.json(
+        { error: "Unauthorized. Please log in." },
+        { status: 401 }
+      );
+    }
+
+    const id = request.nextUrl.searchParams.get("id");
+
+    if (!id) {
+      return NextResponse.json(
+        { error: "Event ID is required" },
+        { status: 400 }
+      );
+    }
+
+    const parsedId = z.string().uuid().safeParse(id);
+
+    if (!parsedId.success) {
+      return NextResponse.json(
+        { error: "Invalid event ID" },
+        { status: 400 }
+      );
+    }
+
+    const [deletedEvent] = await db
+      .delete(events)
+      .where(
+        and(
+          eq(events.id, parsedId.data),
+          eq(events.organizerId, organizer.id),
+          eq(events.status, "draft")
+        )
+      )
+      .returning({
+        id: events.id,
+      });
+
+    if (!deletedEvent) {
+      return NextResponse.json(
+        {
+          error:
+            "Draft event not found, or this event has already been published or closed.",
+        },
+        { status: 404 }
+      );
+    }
+
+    return NextResponse.json(
+      {
+        message: "Draft event deleted successfully.",
+        eventId: deletedEvent.id,
+      },
+      { status: 200 }
+    );
+  } catch (error) {
+    console.error("Delete event error:", error);
+
+    return NextResponse.json(
+      { error: "Unable to delete event." },
       { status: 500 }
     );
   }

@@ -1,7 +1,7 @@
-
 import { redirect } from "next/navigation";
 import { getCurrentOrganizer } from "@/lib/auth";
 import LogoutButton from "./logout-button";
+import EventsDashboard from "./events-dashboard";
 
 export default async function DashboardPage() {
   const organizer = await getCurrentOrganizer();
@@ -11,25 +11,37 @@ export default async function DashboardPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-start justify-center bg-slate-100 p-6">
-      <div className="w-full max-w-3xl rounded-2xl bg-white p-8 shadow-lg">
-        <div className="flex items-center justify-between gap-4">
-          <h1 className="text-3xl font-bold text-slate-900">
-            Organizer Dashboard
-          </h1>
+    <main className="min-h-screen bg-[#f8fafc] px-4 py-8 text-slate-900 sm:px-6">
+      <div className="mx-auto max-w-7xl">
+        <header className="flex flex-col justify-between gap-5 border-b border-slate-200 pb-7 sm:flex-row sm:items-center">
+          <div>
+            <p className="text-sm font-bold tracking-widest text-blue-600">
+              CREDENCE · ORGANIZER WORKSPACE
+            </p>
+
+            <h1 className="mt-2 text-3xl font-bold tracking-tight">
+              Organizer Dashboard
+            </h1>
+
+            <p className="mt-2 text-slate-600">
+              Manage your events from one place.
+            </p>
+          </div>
 
           <LogoutButton />
-        </div>
+        </header>
 
-        <div className="mt-8 rounded-xl bg-blue-50 p-6">
-          <h2 className="text-xl font-semibold text-slate-900">
+        <section className="mt-7 rounded-2xl border border-blue-100 bg-blue-50 p-6">
+          <h2 className="text-xl font-semibold">
             Welcome, {organizer.name}!
           </h2>
 
-          <p className="mt-3 text-slate-600">
-            You are successfully logged in.
+          <p className="mt-2 text-sm text-slate-600">
+            Manage your events, registrations and attendance here.
           </p>
-        </div>
+        </section>
+
+        <EventsDashboard />
       </div>
     </main>
   );

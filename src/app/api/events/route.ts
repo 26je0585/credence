@@ -11,9 +11,11 @@ const createEventSchema = z.object({
   title: z.string().trim().min(3).max(180),
   description: z.string().trim().max(5000).optional(),
   venue: z.string().trim().max(255).optional(),
-  startsAt: z.string().datetime({ offset: true }).optional(),
-  endsAt: z.string().datetime({ offset: true }).optional(),
-  registrationDeadline: z.string().datetime({ offset: true }).optional(),
+
+  // All three date fields are now compulsory.
+  startsAt: z.string().datetime({ offset: true }),
+  endsAt: z.string().datetime({ offset: true }),
+  registrationDeadline: z.string().datetime({ offset: true }),
 });
 
 function makeSlug(title: string) {
@@ -37,25 +39,37 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const body = await request.json();
+    const body: unknown = await request.json();
     const parsed = createEventSchema.safeParse(body);
 
     if (!parsed.success) {
       return NextResponse.json(
-        { error: "Invalid event details.", details: parsed.error.flatten() },
+        {
+          error: "Invalid event details. All date and time fields are required.",
+          details: parsed.error.flatten(),
+        },
         { status: 400 }
       );
     }
 
     const data = parsed.data;
 
-    const startsAt = data.startsAt ? new Date(data.startsAt) : null;
-    const endsAt = data.endsAt ? new Date(data.endsAt) : null;
-    const registrationDeadline = data.registrationDeadline
-      ? new Date(data.registrationDeadline)
-      : null;
+    const startsAt = new Date(data.startsAt);
+    const endsAt = new Date(data.endsAt);
+    const registrationDeadline = new Date(
+      data.registrationDeadline
+    );
 
-    if (startsAt && endsAt && endsAt <= startsAt) {
+    const now = new Date();
+
+    if (startsAt <= now) {
+      return NextResponse.json(
+        { error: "Event start time must be in the future." },
+        { status: 400 }
+      );
+    }
+
+    if (endsAt <= startsAt) {
       return NextResponse.json(
         { error: "Event end must be after its start." },
         { status: 400 }
@@ -63,12 +77,14 @@ export async function POST(request: NextRequest) {
     }
 
     if (
-      registrationDeadline &&
-      startsAt &&
+      registrationDeadline <= now ||
       registrationDeadline >= startsAt
     ) {
       return NextResponse.json(
-        { error: "Registration deadline must be before the event starts." },
+        {
+          error:
+            "Registration deadline must be in the future and before the event starts.",
+        },
         { status: 400 }
       );
     }
@@ -89,7 +105,10 @@ export async function POST(request: NextRequest) {
       .returning();
 
     return NextResponse.json(
-      { message: "Event created successfully.", event: createdEvent },
+      {
+        message: "Event created successfully.",
+        event: createdEvent,
+      },
       { status: 201 }
     );
   } catch (error) {
