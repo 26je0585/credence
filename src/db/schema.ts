@@ -7,33 +7,36 @@ import {
   text,
   timestamp,
   index,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 
-// Event status options
 export const eventStatusEnum = pgEnum("event_status", [
   "draft",
   "published",
   "closed",
 ]);
 
-// Participant type options
 export const participantTypeEnum = pgEnum("participant_type", [
   "student",
   "external",
 ]);
 
-// Organizers table
+// ORGANIZERS TABLE
 export const organizers = pgTable("organizers", {
   id: uuid("id").defaultRandom().primaryKey(),
+
   name: varchar("name", { length: 120 }).notNull(),
+
   email: varchar("email", { length: 255 }).notNull().unique(),
+
   passwordHash: text("password_hash").notNull(),
+
   createdAt: timestamp("created_at", {
     withTimezone: true,
   }).defaultNow().notNull(),
 });
 
-// Events table
+// EVENTS TABLE
 export const events = pgTable("events", {
   id: uuid("id").defaultRandom().primaryKey(),
 
@@ -42,23 +45,28 @@ export const events = pgTable("events", {
     .references(() => organizers.id, { onDelete: "cascade" }),
 
   title: varchar("title", { length: 180 }).notNull(),
+
   slug: varchar("slug", { length: 200 }).notNull().unique(),
+
   description: text("description"),
+
   venue: varchar("venue", { length: 255 }),
 
   startsAt: timestamp("starts_at", {
     withTimezone: true,
-  }),
+  }).notNull(),
 
   endsAt: timestamp("ends_at", {
     withTimezone: true,
-  }),
+  }).notNull(),
 
   registrationDeadline: timestamp("registration_deadline", {
     withTimezone: true,
-  }),
+  }).notNull(),
 
-  status: eventStatusEnum("status").default("draft").notNull(),
+  status: eventStatusEnum("status")
+    .default("draft")
+    .notNull(),
 
   createdAt: timestamp("created_at", {
     withTimezone: true,
@@ -66,30 +74,50 @@ export const events = pgTable("events", {
 
   updatedAt: timestamp("updated_at", {
     withTimezone: true,
-  }).defaultNow().notNull(),
-});
-
-// Registrations table
-export const registrations = pgTable("registrations", {
-  id: uuid("id").defaultRandom().primaryKey(),
-
-  eventId: uuid("event_id")
+  })
+    .defaultNow()
     .notNull()
-    .references(() => events.id, { onDelete: "cascade" }),
-
-  attendeeName: varchar("attendee_name", { length: 160 }).notNull(),
-  attendeeEmail: varchar("attendee_email", { length: 255 }).notNull(),
-
-  participantType: participantTypeEnum("participant_type").notNull(),
-
-  ticketCode: varchar("ticket_code", { length: 64 }).notNull().unique(),
-
-  createdAt: timestamp("created_at", {
-    withTimezone: true,
-  }).defaultNow().notNull(),
+    .$onUpdate(() => new Date()),
 });
 
-// Sessions table
+// REGISTRATIONS TABLE
+export const registrations = pgTable(
+  "registrations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+
+    attendeeName: varchar("attendee_name", {
+      length: 160,
+    }).notNull(),
+
+    attendeeEmail: varchar("attendee_email", {
+      length: 255,
+    }).notNull(),
+
+    participantType: participantTypeEnum(
+      "participant_type"
+    ).notNull(),
+
+    ticketCode: varchar("ticket_code", {
+      length: 64,
+    }).notNull().unique(),
+
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+    }).defaultNow().notNull(),
+  },
+  (table) => ({
+    eventEmailUnique: uniqueIndex(
+      "registrations_event_email_unique"
+    ).on(table.eventId, table.attendeeEmail),
+  })
+);
+
+// SESSIONS TABLE
 export const sessions = pgTable(
   "sessions",
   {
@@ -99,7 +127,9 @@ export const sessions = pgTable(
       .notNull()
       .references(() => organizers.id, { onDelete: "cascade" }),
 
-    tokenHash: varchar("token_hash", { length: 64 }).notNull().unique(),
+    tokenHash: varchar("token_hash", {
+      length: 64,
+    }).notNull().unique(),
 
     expiresAt: timestamp("expires_at", {
       withTimezone: true,
@@ -110,11 +140,12 @@ export const sessions = pgTable(
     }).defaultNow().notNull(),
   },
   (table) => ({
-    organizerIdIdx: index("sessions_organizer_id_idx").on(
-      table.organizerId
-    ),
-    expiresAtIdx: index("sessions_expires_at_idx").on(
-      table.expiresAt
-    ),
+    organizerIdIdx: index(
+      "sessions_organizer_id_idx"
+    ).on(table.organizerId),
+
+    expiresAtIdx: index(
+      "sessions_expires_at_idx"
+    ).on(table.expiresAt),
   })
 );

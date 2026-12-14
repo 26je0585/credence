@@ -22,6 +22,20 @@
       "when": 1796903370128,
       "tag": "0002_add_registration_deadline",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797250240419,
+      "tag": "0003_unique_registration_per_event",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797259095730,
+      "tag": "0004_require_event_dates",
+      "breakpoints": true
     }
   ]
 }

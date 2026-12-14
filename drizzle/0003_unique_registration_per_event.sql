@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "registrations_event_email_unique" ON "registrations" USING btree ("event_id","attendee_email");
