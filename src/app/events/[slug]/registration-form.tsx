@@ -1,7 +1,9 @@
 
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type SubmitEvent } from "react";
+import Image from "next/image";
+import QRCode from "qrcode";
 
 type Props = {
   slug: string;
@@ -30,10 +32,45 @@ export default function RegistrationForm({
   const [error, setError] = useState("");
   const [ticketCode, setTicketCode] = useState("");
   const [registeredName, setRegisteredName] = useState("");
+  const [qrCodeUrl, setQrCodeUrl] = useState("");
+  const [qrError, setQrError] = useState("");
 
-  async function handleSubmit(
-    event: FormEvent<HTMLFormElement>
-  ) {
+  useEffect(() => {
+    if (!ticketCode) return;
+
+    let cancelled = false;
+
+    async function generateQRCode() {
+      try {
+        const url = await QRCode.toDataURL(ticketCode, {
+          width: 280,
+          margin: 2,
+          errorCorrectionLevel: "H",
+          color: {
+            dark: "#0f172a",
+            light: "#ffffff",
+          },
+        });
+
+        if (!cancelled) {
+          setQrCodeUrl(url);
+          setQrError("");
+        }
+      } catch {
+        if (!cancelled) {
+          setQrError("Could not generate your QR ticket. Please keep your ticket code safe.");
+        }
+      }
+    }
+
+    generateQRCode();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [ticketCode]);
+
+  async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
 
     setError("");
@@ -55,13 +92,10 @@ export default function RegistrationForm({
         }
       );
 
-      const data =
-        (await response.json()) as RegistrationResponse;
+      const data = (await response.json()) as RegistrationResponse;
 
       if (!response.ok) {
-        throw new Error(
-          data.error || "Registration failed."
-        );
+        throw new Error(data.error || "Registration failed.");
       }
 
       if (!data.registration) {
@@ -93,23 +127,53 @@ export default function RegistrationForm({
         </h2>
 
         <p className="mt-2 text-sm text-emerald-800">
-          Thank you, {registeredName}. Your registration has been
-          recorded.
+          Thank you, {registeredName}. Your registration has been recorded.
         </p>
 
         <div className="mt-6 rounded-xl border border-emerald-200 bg-white p-4">
-          <p className="text-xs font-bold tracking-widest text-slate-500">
+          <p className="text-center text-xs font-bold tracking-widest text-slate-500">
+            YOUR QR TICKET
+          </p>
+
+          {qrCodeUrl ? (
+            <div className="mt-4 flex flex-col items-center">
+              <Image
+                src={qrCodeUrl}
+                alt="Your event ticket QR code"
+                width={280}
+                height={280}
+                unoptimized
+              />
+
+              <a
+                href={qrCodeUrl}
+                download={`credence-ticket-${ticketCode}.png`}
+                className="mt-4 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-blue-700"
+              >
+                Download QR Ticket
+              </a>
+            </div>
+          ) : qrError ? (
+            <p role="alert" className="mt-4 text-sm text-red-600">
+              {qrError}
+            </p>
+          ) : (
+            <p className="mt-4 text-center text-sm text-slate-500">
+              Generating your QR ticket...
+            </p>
+          )}
+
+          <p className="mt-6 text-xs font-bold tracking-widest text-slate-500">
             YOUR TICKET CODE
           </p>
 
-          <p className="mt-3 break-all font-mono text-lg font-bold text-slate-900">
+          <p className="mt-2 break-all font-mono text-lg font-bold text-slate-900">
             {ticketCode}
           </p>
 
           <p className="mt-3 text-xs leading-5 text-slate-500">
-            Keep this code safe. It will be used as your ticket
-            identifier. QR ticket display and email delivery will
-            be added in the next stage.
+            Keep your QR ticket safe. It will be used to identify your
+            registration during event check-in.
           </p>
         </div>
       </div>
@@ -165,14 +229,12 @@ export default function RegistrationForm({
           <input
             id="attendeeName"
             value={attendeeName}
-            onChange={(event) =>
-              setAttendeeName(event.target.value)
-            }
+            onChange={(event) => setAttendeeName(event.target.value)}
             required
             minLength={2}
             maxLength={160}
             placeholder="Enter your full name"
-            className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+            className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
           />
         </div>
 
@@ -188,13 +250,11 @@ export default function RegistrationForm({
             id="attendeeEmail"
             type="email"
             value={attendeeEmail}
-            onChange={(event) =>
-              setAttendeeEmail(event.target.value)
-            }
+            onChange={(event) => setAttendeeEmail(event.target.value)}
             required
             maxLength={255}
             placeholder="you@example.com"
-            className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+            className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
           />
         </div>
 
@@ -214,7 +274,7 @@ export default function RegistrationForm({
                 event.target.value as "student" | "external"
               )
             }
-            className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+            className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
           >
             <option value="student">Student</option>
             <option value="external">External participant</option>
