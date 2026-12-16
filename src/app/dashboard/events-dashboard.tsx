@@ -1,7 +1,8 @@
 
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type SubmitEvent } from "react";
+import EventParticipantsPanel from "./event-participants-panel";
 
 type EventStatus = "draft" | "published" | "closed";
 type EventAction = "publish" | "close" | "delete";
@@ -430,7 +431,6 @@ export default function EventsDashboard() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  // Keep date restrictions updated while the dashboard is open.
   useEffect(() => {
     function refreshDateRestrictions() {
       const nextMinute = getNextMinuteLocal();
@@ -458,7 +458,6 @@ export default function EventsDashboard() {
     return () => window.clearInterval(interval);
   }, []);
 
-  // Close the confirmation dialog using Escape.
   useEffect(() => {
     if (!pendingConfirmation) return;
 
@@ -475,7 +474,6 @@ export default function EventsDashboard() {
       window.removeEventListener("keydown", handleKeyDown);
   }, [pendingConfirmation, busyEventAction]);
 
-  // Load the organizer's events.
   useEffect(() => {
     let cancelled = false;
 
@@ -564,9 +562,8 @@ export default function EventsDashboard() {
     );
   }
 
-  // Create a draft event.
   async function handleCreateEvent(
-    formEvent: FormEvent<HTMLFormElement>
+    formEvent: SubmitEvent<HTMLFormElement>
   ) {
     formEvent.preventDefault();
 
@@ -630,7 +627,6 @@ export default function EventsDashboard() {
     }
   }
 
-  // Open a draft for editing.
   function startEditing(event: CredenceEvent) {
     setError("");
     setNotice("");
@@ -649,9 +645,8 @@ export default function EventsDashboard() {
     });
   }
 
-  // Save draft changes.
   async function handleUpdateEvent(
-    formEvent: FormEvent<HTMLFormElement>
+    formEvent: SubmitEvent<HTMLFormElement>
   ) {
     formEvent.preventDefault();
 
@@ -724,7 +719,6 @@ export default function EventsDashboard() {
     }
   }
 
-  // Send the selected action to the backend.
   async function executeEventAction(
     event: CredenceEvent,
     action: EventAction
@@ -799,7 +793,6 @@ export default function EventsDashboard() {
     }
   }
 
-  // Open the custom delete confirmation.
   function handleDeleteEvent(event: CredenceEvent) {
     if (event.status !== "draft") {
       setError("Only draft events can be deleted.");
@@ -816,7 +809,6 @@ export default function EventsDashboard() {
     });
   }
 
-  // Check publishing requirements before calling the API.
   function getPublishError(event: CredenceEvent) {
     if (
       !event.startsAt ||
@@ -847,7 +839,6 @@ export default function EventsDashboard() {
     return "";
   }
 
-  // Handle publishing immediately or open a custom close dialog.
   async function handleEventAction(
     event: CredenceEvent,
     action: "publish" | "close"
@@ -876,7 +867,6 @@ export default function EventsDashboard() {
     await executeEventAction(event, "publish");
   }
 
-  // Confirm the selected destructive action.
   async function confirmPendingAction() {
     if (!pendingConfirmation) return;
 
@@ -914,7 +904,6 @@ export default function EventsDashboard() {
       )}
 
       <div className="grid items-start gap-8 lg:grid-cols-[380px_1fr]">
-        {/* Create event */}
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
           <p className="text-sm font-bold tracking-widest text-blue-600">
             NEW EVENT
@@ -958,7 +947,6 @@ export default function EventsDashboard() {
           </form>
         </div>
 
-        {/* Event list */}
         <div>
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
@@ -1027,9 +1015,7 @@ export default function EventsDashboard() {
 
                   <div className="mt-5 grid gap-4 rounded-xl bg-slate-50 p-4 text-sm sm:grid-cols-2">
                     <div>
-                      <p className="font-semibold text-slate-700">
-                        Venue
-                      </p>
+                      <p className="font-semibold text-slate-700">Venue</p>
                       <p className="mt-1 text-slate-500">
                         {event.venue || "Not set"}
                       </p>
@@ -1063,7 +1049,12 @@ export default function EventsDashboard() {
                     </div>
                   </div>
 
-                  {/* Edit draft */}
+                  <EventParticipantsPanel
+                    eventId={event.id}
+                    slug={event.slug}
+                    eventStatus={event.status}
+                  />
+
                   {editingEventId === event.id && (
                     <form
                       onSubmit={handleUpdateEvent}
@@ -1104,7 +1095,6 @@ export default function EventsDashboard() {
                     </form>
                   )}
 
-                  {/* Event actions */}
                   <div className="mt-5 flex flex-wrap gap-3">
                     {event.status === "draft" && (
                       <>
@@ -1174,7 +1164,6 @@ export default function EventsDashboard() {
         </div>
       </div>
 
-      {/* Custom confirmation dialog */}
       {isConfirmationOpen && pendingConfirmation && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm">
           <div
