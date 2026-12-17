@@ -4,10 +4,11 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { randomBytes } from "node:crypto";
 import QRCode from "qrcode";
-import { Resend } from "resend";
 
 import { db } from "@/db";
 import { events, registrations } from "@/db/schema";
+
+export const runtime = "nodejs";
 
 const registrationSchema = z.object({
   attendeeName: z.string().trim().min(2).max(160),
@@ -19,7 +20,7 @@ type RouteContext = {
   params: Promise<{ slug: string }>;
 };
 
-function isUniqueViolation(error: unknown) {
+function isUniqueViolation(error: unknown): boolean {
   if (typeof error !== "object" || error === null) {
     return false;
   }
@@ -45,20 +46,6 @@ function isUniqueViolation(error: unknown) {
   );
 }
 
-function escapeHtml(value: string) {
-  return value.replace(/[&<>"']/g, (character) => {
-    const entities: Record<string, string> = {
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#39;",
-    };
-
-    return entities[character];
-  });
-}
-
 export async function POST(
   request: NextRequest,
   context: RouteContext
@@ -79,6 +66,7 @@ export async function POST(
     const data = parsed.data;
     const normalizedEmail = data.attendeeEmail.toLowerCase();
 
+    // Find the published event.
     const [event] = await db
       .select()
       .from(events)
@@ -97,6 +85,7 @@ export async function POST(
       );
     }
 
+    // Check whether registration is still open.
     const now = new Date();
 
     if (
@@ -109,6 +98,7 @@ export async function POST(
       );
     }
 
+    // Prevent the same email from registering twice.
     const [existingRegistration] = await db
       .select({ id: registrations.id })
       .from(registrations)
@@ -122,13 +112,17 @@ export async function POST(
 
     if (existingRegistration) {
       return NextResponse.json(
-        { error: "This email is already registered for this event." },
+        {
+          error: "This email is already registered for this event.",
+        },
         { status: 409 }
       );
     }
 
+    // Generate a unique ticket code.
     const ticketCode = randomBytes(16).toString("hex");
 
+    // Save the registration in the database first.
     const [createdRegistration] = await db
       .insert(registrations)
       .values({
@@ -143,14 +137,16 @@ export async function POST(
         ticketCode: registrations.ticketCode,
       });
 
-    // Email delivery happens AFTER the registration is saved.
-    // An email failure must not cancel a successful registration.
+    // Send the confirmation email using Google Apps Script.
+    // Email failure does not cancel the saved registration.
     let emailSent = false;
 
-    if (process.env.RESEND_API_KEY) {
-      try {
-        const resend = new Resend(process.env.RESEND_API_KEY);
+    const webhookUrl = process.env.CREDENCE_EMAIL_WEBHOOK_URL;
+    const sharedSecret = process.env.CREDENCE_EMAIL_SHARED_SECRET;
 
+    if (webhookUrl && sharedSecret) {
+      try {
+        // Create the ticket QR image.
         const qrBuffer = await QRCode.toBuffer(ticketCode, {
           type: "png",
           width: 280,
@@ -158,75 +154,69 @@ export async function POST(
           errorCorrectionLevel: "H",
         });
 
-        const safeName = escapeHtml(data.attendeeName);
-        const safeTitle = escapeHtml(event.title);
-        const safeVenue = escapeHtml(
-          event.venue ?? "To be announced"
-        );
-
+        // Format the event date and time.
         const eventDate = new Intl.DateTimeFormat("en-IN", {
           dateStyle: "long",
           timeStyle: "short",
           timeZone: "Asia/Kolkata",
         }).format(event.startsAt);
 
-        const { data: emailData, error: emailError } =
-          await resend.emails.send({
-            from: "Credence <onboarding@resend.dev>",
-            to: [normalizedEmail],
-            subject: `Registration confirmed: ${event.title}`,
-            html: `
-              <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#172033;">
-                <h1 style="color:#2563eb;">Registration confirmed!</h1>
-                <p>Hello ${safeName},</p>
-                <p>Your registration for <strong>${safeTitle}</strong> was successful.</p>
+        // Send registration details and QR image to Apps Script.
+        const emailResponse = await fetch(webhookUrl, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          redirect: "follow",
+          cache: "no-store",
+          body: JSON.stringify({
+            secret: sharedSecret,
+            to: normalizedEmail,
+            attendeeName: createdRegistration.attendeeName,
+            eventTitle: event.title,
+            eventDate,
+            venue: event.venue ?? "To be announced",
+            ticketCode,
+            qrBase64: qrBuffer.toString("base64"),
+          }),
+        });
 
-                <h2>Event details</h2>
-                <p><strong>Date:</strong> ${eventDate}</p>
-                <p><strong>Venue:</strong> ${safeVenue}</p>
+        // Check the JSON response from Apps Script.
+        const responseText = await emailResponse.text();
+        let serviceSucceeded = false;
 
-                <h2>Your entry ticket</h2>
-                <p>Please keep this QR code ready when attending the event.</p>
-                <div style="text-align:center;margin:24px 0;">
-                  <img
-                    src="cid:credence-ticket-qr"
-                    alt="Your Credence event ticket QR code"
-                    width="280"
-                    height="280"
-                  />
-                </div>
+        try {
+          const result: unknown = JSON.parse(responseText);
 
-                <p><strong>Ticket code:</strong></p>
-                <p style="font-family:monospace;word-break:break-all;">
-                  ${ticketCode}
-                </p>
+          if (
+            typeof result === "object" &&
+            result !== null &&
+            "success" in result
+          ) {
+            serviceSucceeded = result.success === true;
+          }
+        } catch {
+          serviceSucceeded = false;
+        }
 
-                <p>Keep this email safe. We look forward to seeing you!</p>
-                <p>— Team Credence</p>
-              </div>
-            `,
-            attachments: [
-              {
-                filename: "credence-ticket.png",
-                content: qrBuffer.toString("base64"),
-                contentId: "credence-ticket-qr",
-                contentType: "image/png",
-              },
-            ],
-          });
+        emailSent = emailResponse.ok && serviceSucceeded;
 
-        if (emailError) {
-          console.error("Confirmation email failed:", emailError);
-        } else {
-          emailSent = Boolean(emailData?.id);
+        if (!emailSent) {
+          console.error(
+            "Confirmation email service reported a failure.",
+            emailResponse.status
+          );
         }
       } catch (emailError) {
-        console.error("Confirmation email error:", emailError);
+        console.error("Confirmation email request failed:", emailError);
       }
     } else {
-      console.error("RESEND_API_KEY is not configured.");
+      console.error(
+        "Credence email service environment variables are missing."
+      );
     }
 
+    // Return the successful registration result.
     return NextResponse.json(
       {
         message: "Registration successful.",
@@ -236,6 +226,7 @@ export async function POST(
       { status: 201 }
     );
   } catch (error) {
+    // Handle duplicate registrations, including database-level conflicts.
     if (isUniqueViolation(error)) {
       return NextResponse.json(
         {
