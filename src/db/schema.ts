@@ -117,6 +117,45 @@ export const registrations = pgTable(
   })
 );
 
+// CHECK-INS TABLE
+export const checkIns = pgTable(
+  "check_ins",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+
+    registrationId: uuid("registration_id")
+      .notNull()
+      .references(() => registrations.id, {
+        onDelete: "cascade",
+      }),
+
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, {
+        onDelete: "cascade",
+      }),
+
+    checkedInBy: uuid("checked_in_by")
+      .notNull()
+      .references(() => organizers.id, {
+        onDelete: "cascade",
+      }),
+
+    checkedInAt: timestamp("checked_in_at", {
+      withTimezone: true,
+    }).defaultNow().notNull(),
+  },
+  (table) => ({
+    // A registration can only be checked in once.
+    registrationUnique: uniqueIndex(
+      "check_ins_registration_id_unique"
+    ).on(table.registrationId),
+
+    // Helps retrieve check-in records for one event.
+    eventIdIdx: index("check_ins_event_id_idx").on(table.eventId),
+  })
+);
+
 // SESSIONS TABLE
 export const sessions = pgTable(
   "sessions",

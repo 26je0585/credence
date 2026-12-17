@@ -4,7 +4,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { db } from "@/db";
-import { events, registrations } from "@/db/schema";
+import { checkIns, events, registrations } from "@/db/schema";
 import { getCurrentOrganizer } from "@/lib/auth";
 
 export async function GET(request: NextRequest) {
@@ -55,7 +55,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Retrieve registrations for this event.
+    // Retrieve registrations and their attendance status.
     const participants = await db
       .select({
         id: registrations.id,
@@ -63,8 +63,13 @@ export async function GET(request: NextRequest) {
         attendeeEmail: registrations.attendeeEmail,
         participantType: registrations.participantType,
         createdAt: registrations.createdAt,
+        checkedInAt: checkIns.checkedInAt,
       })
       .from(registrations)
+      .leftJoin(
+        checkIns,
+        eq(checkIns.registrationId, registrations.id)
+      )
       .where(eq(registrations.eventId, event.id))
       .orderBy(desc(registrations.createdAt));
 
