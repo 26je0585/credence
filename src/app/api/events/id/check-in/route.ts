@@ -4,8 +4,15 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { db } from "@/db";
-import { checkIns, events, registrations } from "@/db/schema";
+import {
+  checkIns,
+  events,
+  eventStaff,
+  registrations,
+} from "@/db/schema";
+
 import { getCurrentOrganizer } from "@/lib/auth";
+import { getCurrentStaff } from "@/lib/staff-auth";
 
 export const runtime = "nodejs";
 
@@ -19,18 +26,30 @@ const checkInSchema = z.object({
 
 export async function POST(request: NextRequest) {
   try {
-    // Only a logged-in organizer can check in participants.
-    const organizer = await getCurrentOrganizer();
+    // A user must have either an organizer or staff session.
+    const [organizer, staff] = await Promise.all([
+      getCurrentOrganizer(),
+      getCurrentStaff(),
+    ]);
 
-    if (!organizer) {
+    if (!organizer && !staff) {
       return NextResponse.json(
         { error: "Unauthorized. Please log in." },
         { status: 401 }
       );
     }
 
-    // Validate the submitted event ID and ticket code.
-    const body: unknown = await request.json();
+    let body: unknown;
+
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        { error: "Invalid JSON request." },
+        { status: 400 }
+      );
+    }
+
     const parsed = checkInSchema.safeParse(body);
 
     if (!parsed.success) {
@@ -43,19 +62,15 @@ export async function POST(request: NextRequest) {
     const eventId = parsed.data.eventId;
     const ticketCode = parsed.data.ticketCode.toLowerCase();
 
-    // Confirm that the event belongs to this organizer.
+    // Find the event.
     const [event] = await db
       .select({
         id: events.id,
+        organizerId: events.organizerId,
         status: events.status,
       })
       .from(events)
-      .where(
-        and(
-          eq(events.id, eventId),
-          eq(events.organizerId, organizer.id)
-        )
-      )
+      .where(eq(events.id, eventId))
       .limit(1);
 
     if (!event) {
@@ -65,10 +80,52 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Decide who is performing this check-in.
+    let checkedInBy: string | null = null;
+    let staffMemberId: string | null = null;
+
+    if (organizer && organizer.id === event.organizerId) {
+      checkedInBy = organizer.id;
+    } else if (staff) {
+      // Staff must have an active assignment to this exact event.
+      const [assignment] = await db
+        .select({
+          id: eventStaff.id,
+        })
+        .from(eventStaff)
+        .where(
+          and(
+            eq(eventStaff.eventId, event.id),
+            eq(eventStaff.staffAccountId, staff.id),
+            eq(eventStaff.isActive, true)
+          )
+        )
+        .limit(1);
+
+      if (!assignment) {
+        return NextResponse.json(
+          {
+            error:
+              "You do not have permission to check in participants for this event.",
+          },
+          { status: 403 }
+        );
+      }
+
+      staffMemberId = assignment.id;
+    } else {
+      return NextResponse.json(
+        { error: "You do not have permission to access this event." },
+        { status: 403 }
+      );
+    }
+
     // Check-in is allowed only for published events.
     if (event.status !== "published") {
       return NextResponse.json(
-        { error: "Check-in is available only for published events." },
+        {
+          error: "Check-in is available only for published events.",
+        },
         { status: 400 }
       );
     }
@@ -92,19 +149,21 @@ export async function POST(request: NextRequest) {
 
     if (!registration) {
       return NextResponse.json(
-        { error: "Invalid ticket. No matching registration was found." },
+        {
+          error: "Invalid ticket. No matching registration was found.",
+        },
         { status: 404 }
       );
     }
 
-    // Attempt to create the check-in record.
-    // The unique database constraint prevents simultaneous duplicates.
+    // The database prevents duplicate check-ins, including simultaneous scans.
     const [createdCheckIn] = await db
       .insert(checkIns)
       .values({
         registrationId: registration.id,
         eventId: event.id,
-        checkedInBy: organizer.id,
+        checkedInBy,
+        staffMemberId,
       })
       .onConflictDoNothing({
         target: checkIns.registrationId,
@@ -114,7 +173,6 @@ export async function POST(request: NextRequest) {
         checkedInAt: checkIns.checkedInAt,
       });
 
-    // No row returned means this registration was already checked in.
     if (!createdCheckIn) {
       return NextResponse.json(
         {

@@ -43,6 +43,13 @@
       "when": 1797511255715,
       "tag": "0005_add_check_ins",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797581650856,
+      "tag": "0006_add_event_staff",
+      "breakpoints": true
     }
   ]
 }

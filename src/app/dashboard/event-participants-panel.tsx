@@ -1,6 +1,6 @@
 
 "use client";
-
+import EventStaffPanel from "./event-staff-panel";
 import { useRef, useState, type FormEvent } from "react";
 import QrScanner from "./qr-scanner";
 
@@ -212,6 +212,10 @@ export default function EventParticipantsPanel({
 
   return (
     <section className="mt-5 rounded-xl border border-blue-100 bg-blue-50/50 p-5">
+      <EventStaffPanel
+  eventId={eventId}
+  eventStatus={eventStatus}
+/>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h4 className="font-bold text-slate-900">
