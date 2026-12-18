@@ -1,3 +1,4 @@
+
 import Link from "next/link";
 
 const features = [
@@ -61,7 +62,7 @@ export default function Home() {
     <main className="min-h-screen overflow-hidden bg-[#f8fafc] text-slate-900">
       {/* Navigation */}
       <header className="border-b border-slate-200 bg-white">
-        <nav className="mx-auto flex max-w-7xl items-center justify-between px-6 py-5">
+        <nav className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-5">
           <Link href="/" className="flex items-center gap-3">
             <div className="grid size-10 place-items-center rounded-xl bg-slate-950 text-xl font-bold text-white">
               C
@@ -86,17 +87,24 @@ export default function Home() {
             </a>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3">
+            <Link
+              href="/staff/login"
+              className="rounded-xl bg-violet-50 px-3 py-3 text-sm font-semibold text-violet-700 transition hover:bg-violet-100 sm:px-4"
+            >
+              Staff sign in
+            </Link>
+
             <Link
               href="/login"
-              className="rounded-xl px-3 py-3 text-sm font-semibold text-slate-700 transition hover:text-blue-600"
+              className="rounded-xl bg-violet-50 px-3 py-3 text-sm font-semibold text-violet-700 transition hover:bg-violet-100 sm:px-4"
             >
-              Sign in
+              Organizer sign in
             </Link>
 
             <Link
               href="/register"
-              className="rounded-xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white transition hover:bg-blue-700"
+              className="rounded-xl bg-slate-950 px-4 py-3 text-sm font-semibold text-white transition hover:bg-blue-700 sm:px-5"
             >
               Create account
             </Link>
@@ -135,9 +143,16 @@ export default function Home() {
 
               <Link
                 href="/login"
-                className="rounded-xl border border-slate-300 bg-white px-7 py-4 font-semibold text-slate-700 transition hover:border-blue-400"
+                className="rounded-xl border border-violet-200 bg-violet-50 px-7 py-4 font-semibold text-violet-700 transition hover:bg-violet-100"
               >
-                Sign in
+                Organizer sign in
+              </Link>
+
+              <Link
+                href="/staff/login"
+                className="rounded-xl border border-violet-200 bg-violet-50 px-7 py-4 font-semibold text-violet-700 transition hover:bg-violet-100"
+              >
+                Staff sign in
               </Link>
             </div>
 

@@ -14,11 +14,54 @@ import {
 
 export const runtime = "nodejs";
 
-const acceptSchema = z.object({
-  token: z.string().regex(/^[a-f0-9]{64}$/i),
-  name: z.string().trim().min(2).max(120),
-  password: z.string().min(8),
-});
+const acceptSchema = z
+  .object({
+    token: z.string().regex(/^[a-f0-9]{64}$/i),
+    name: z.string().trim().min(2).max(120).optional(),
+    password: z.string().min(8).optional(),
+  })
+  .refine(
+    (data) =>
+      (data.name === undefined && data.password === undefined) ||
+      (data.name !== undefined && data.password !== undefined),
+    {
+      message: "Enter both name and password to create a new account.",
+    },
+  );
+
+async function assignExistingAccount(
+  invitationId: string,
+  eventId: string,
+  staffAccountId: string,
+) {
+  // Add this existing account to the invited event.
+  // If already assigned, do not create a duplicate assignment.
+  await db
+    .insert(eventStaff)
+    .values({
+      eventId,
+      staffAccountId,
+      isActive: true,
+    })
+    .onConflictDoNothing();
+
+  // Mark this invitation as accepted.
+  await db
+    .update(staffInvitations)
+    .set({ usedAt: new Date() })
+    .where(
+      and(
+        eq(staffInvitations.id, invitationId),
+        isNull(staffInvitations.usedAt),
+      ),
+    );
+
+  return NextResponse.json({
+    message:
+      "Your existing staff account has been assigned to this event. Sign in using your existing email and password.",
+    outcome: "existing_account_assigned",
+  });
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -39,7 +82,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           error:
-            "Enter your name and a password with at least 8 characters.",
+            "Enter your name and a password with at least 8 characters, or use the existing-account option.",
         },
         { status: 400 },
       );
@@ -47,7 +90,10 @@ export async function POST(request: NextRequest) {
 
     const { token, name, password } = parsed.data;
 
-    if (new TextEncoder().encode(password).length > 72) {
+    if (
+      password &&
+      new TextEncoder().encode(password).length > 72
+    ) {
       return NextResponse.json(
         { error: "Password must not exceed 72 bytes." },
         { status: 400 },
@@ -89,18 +135,32 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Do not allow an invitation to reset an existing account password.
+    const email = invitation.email.toLowerCase();
+
+    // FIRST: Check whether this person already has a staff account.
     const [existingAccount] = await db
-      .select({ id: staffAccounts.id })
+      .select({
+        id: staffAccounts.id,
+      })
       .from(staffAccounts)
-      .where(eq(staffAccounts.email, invitation.email))
+      .where(eq(staffAccounts.email, email))
       .limit(1);
 
     if (existingAccount) {
+      // Do not create another account or change the existing password.
+      return assignExistingAccount(
+        invitation.id,
+        invitation.eventId,
+        existingAccount.id,
+      );
+    }
+
+    // No account exists. The person must complete new registration.
+    if (!name || !password) {
       return NextResponse.json(
         {
           error:
-            "A staff account already exists for this email. Please sign in instead.",
+            "No existing staff account was found for this email. Please complete the new staff registration form.",
         },
         { status: 409 },
       );
@@ -112,7 +172,7 @@ export async function POST(request: NextRequest) {
       .insert(staffAccounts)
       .values({
         name,
-        email: invitation.email,
+        email,
         passwordHash,
       })
       .onConflictDoNothing({
@@ -123,15 +183,31 @@ export async function POST(request: NextRequest) {
       });
 
     if (!createdAccount) {
+      // Another invitation may have created this account
+      // while this registration request was being processed.
+      const [accountCreatedElsewhere] = await db
+        .select({
+          id: staffAccounts.id,
+        })
+        .from(staffAccounts)
+        .where(eq(staffAccounts.email, email))
+        .limit(1);
+
+      if (accountCreatedElsewhere) {
+        return assignExistingAccount(
+          invitation.id,
+          invitation.eventId,
+          accountCreatedElsewhere.id,
+        );
+      }
+
       return NextResponse.json(
-        {
-          error:
-            "A staff account already exists for this email. Please sign in instead.",
-        },
-        { status: 409 },
+        { error: "Unable to create the staff account. Please try again." },
+        { status: 500 },
       );
     }
 
+    // New account: assign the first event.
     await db
       .insert(eventStaff)
       .values({
@@ -141,6 +217,7 @@ export async function POST(request: NextRequest) {
       })
       .onConflictDoNothing();
 
+    // Mark the invitation as accepted.
     await db
       .update(staffInvitations)
       .set({ usedAt: new Date() })
@@ -154,6 +231,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       message:
         "Your staff account has been created. You can now sign in.",
+      outcome: "account_created",
     });
   } catch (error) {
     console.error("Accept staff invitation error:", error);

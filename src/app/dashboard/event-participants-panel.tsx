@@ -216,7 +216,7 @@ export default function EventParticipantsPanel({
   eventId={eventId}
   eventStatus={eventStatus}
 />
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="mt-6 border-t border-blue-100 pt-5 pb-1 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h4 className="font-bold text-slate-900">
             Participant management

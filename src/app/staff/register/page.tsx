@@ -16,14 +16,63 @@ function StaffRegisterForm() {
   const [confirmPassword, setConfirmPassword] = useState("");
 
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [busyAction, setBusyAction] = useState<
+    "create" | "existing" | null
+  >(null);
+
+  const loading = busyAction !== null;
 
   const inputClass =
     "w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base text-slate-900 caret-violet-700 placeholder:text-slate-400 outline-none [color-scheme:light] focus:border-violet-500 focus:ring-2 focus:ring-violet-100";
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  // Existing staff member: accept the invitation without
+  // creating another account or changing the password.
+  async function handleExistingAccount() {
+    setError("");
 
+    if (!token) {
+      setError("The invitation link is missing or invalid.");
+      return;
+    }
+
+    setBusyAction("existing");
+
+    try {
+      const response = await fetch(
+        "/api/staff/invitations/accept",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ token }),
+        },
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setError(
+          data.error ||
+            "Unable to accept this invitation.",
+        );
+        return;
+      }
+
+      router.replace("/staff/login");
+      router.refresh();
+    } catch {
+      setError("Unable to connect to the server.");
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  // New staff member: create the account and assign the event.
+  async function handleSubmit(
+    event: FormEvent<HTMLFormElement>,
+  ) {
+    event.preventDefault();
     setError("");
 
     if (!token) {
@@ -37,37 +86,46 @@ function StaffRegisterForm() {
     }
 
     if (password.length < 8) {
-      setError("Your password must contain at least 8 characters.");
+      setError(
+        "Your password must contain at least 8 characters.",
+      );
       return;
     }
 
-    setLoading(true);
+    setBusyAction("create");
 
     try {
-      const response = await fetch("/api/staff/invitations/accept", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
+      const response = await fetch(
+        "/api/staff/invitations/accept",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            token,
+            name,
+            password,
+          }),
         },
-        body: JSON.stringify({
-          token,
-          name,
-          password,
-        }),
-      });
+      );
 
       const data = await response.json();
 
       if (!response.ok) {
-        setError(data.error || "Unable to create your account.");
+        setError(
+          data.error ||
+            "Unable to create your account.",
+        );
         return;
       }
 
-      router.replace("/staff/login?registered=1");
+      router.replace("/staff/login");
+      router.refresh();
     } catch {
       setError("Unable to connect to the server.");
     } finally {
-      setLoading(false);
+      setBusyAction(null);
     }
   }
 
@@ -86,104 +144,152 @@ function StaffRegisterForm() {
         </p>
 
         <h1 className="mt-3 text-3xl font-bold text-slate-900">
-          Create your staff account
+          Accept staff invitation
         </h1>
 
         <p className="mt-2 text-sm text-slate-600">
-          Complete your registration to access the event assigned to you.
+          Use your existing account or create a new staff
+          account if this is your first invitation.
         </p>
 
-        <form onSubmit={handleSubmit} className="mt-8 space-y-5">
-          <div>
-            <label
-              htmlFor="staff-name"
-              className="mb-2 block text-sm font-medium text-slate-800"
-            >
-              Full name
-            </label>
+        {error && (
+          <p
+            role="alert"
+            className="mt-6 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+          >
+            {error}
+          </p>
+        )}
 
-            <input
-              id="staff-name"
-              type="text"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              required
-              minLength={2}
-              maxLength={120}
-              autoComplete="name"
-              placeholder="Enter your full name"
-              className={inputClass}
-            />
-          </div>
+        {/* EXISTING STAFF ACCOUNT */}
+        <div className="mt-8 rounded-xl border border-violet-200 bg-violet-50 p-4">
+          <h2 className="font-semibold text-violet-950">
+            Already have a staff account?
+          </h2>
 
-          <div>
-            <label
-              htmlFor="staff-new-password"
-              className="mb-2 block text-sm font-medium text-slate-800"
-            >
-              Create password
-            </label>
-
-            <input
-              id="staff-new-password"
-              type="password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              required
-              minLength={8}
-              autoComplete="new-password"
-              placeholder="At least 8 characters"
-              className={inputClass}
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="staff-confirm-password"
-              className="mb-2 block text-sm font-medium text-slate-800"
-            >
-              Confirm password
-            </label>
-
-            <input
-              id="staff-confirm-password"
-              type="password"
-              value={confirmPassword}
-              onChange={(event) =>
-                setConfirmPassword(event.target.value)
-              }
-              required
-              minLength={8}
-              autoComplete="new-password"
-              placeholder="Enter the password again"
-              className={inputClass}
-            />
-          </div>
-
-          {error && (
-            <p
-              role="alert"
-              className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
-            >
-              {error}
-            </p>
-          )}
+          <p className="mt-2 text-sm text-violet-900">
+            You do not need to register again. Accept this
+            invitation and sign in using your existing
+            email and password.
+          </p>
 
           <button
-            type="submit"
+            type="button"
+            onClick={handleExistingAccount}
             disabled={loading || !token}
-            className="w-full rounded-xl bg-violet-600 px-4 py-3 font-semibold text-white transition hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-60"
+            className="mt-4 w-full rounded-xl bg-violet-600 px-4 py-3 font-semibold text-white transition hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {loading ? "Creating account..." : "Create staff account"}
+            {busyAction === "existing"
+              ? "Accepting invitation..."
+              : "Accept with existing account"}
           </button>
-        </form>
+        </div>
 
-        <Link
-          href="/staff/login"
-          className="mt-6 block text-center text-sm font-medium text-violet-700 hover:text-violet-900"
-        >
-          Already have a staff account? Sign in
-        </Link>
+        {/* NEW STAFF ACCOUNT */}
+        <div className="mt-8 border-t border-slate-200 pt-6">
+          <h2 className="text-lg font-bold text-slate-900">
+            New staff member?
+          </h2>
+
+          <p className="mt-1 text-sm text-slate-600">
+            Create your staff account for your first event.
+          </p>
+
+          <form
+            onSubmit={handleSubmit}
+            className="mt-6 space-y-5"
+          >
+            <div>
+              <label
+                htmlFor="staff-name"
+                className="mb-2 block text-sm font-medium text-slate-800"
+              >
+                Full name
+              </label>
+
+              <input
+                id="staff-name"
+                type="text"
+                value={name}
+                onChange={(event) =>
+                  setName(event.target.value)
+                }
+                required
+                minLength={2}
+                maxLength={120}
+                autoComplete="name"
+                placeholder="Enter your full name"
+                className={inputClass}
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="staff-new-password"
+                className="mb-2 block text-sm font-medium text-slate-800"
+              >
+                Create password
+              </label>
+
+              <input
+                id="staff-new-password"
+                type="password"
+                value={password}
+                onChange={(event) =>
+                  setPassword(event.target.value)
+                }
+                required
+                minLength={8}
+                autoComplete="new-password"
+                placeholder="At least 8 characters"
+                className={inputClass}
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="staff-confirm-password"
+                className="mb-2 block text-sm font-medium text-slate-800"
+              >
+                Confirm password
+              </label>
+
+              <input
+                id="staff-confirm-password"
+                type="password"
+                value={confirmPassword}
+                onChange={(event) =>
+                  setConfirmPassword(event.target.value)
+                }
+                required
+                minLength={8}
+                autoComplete="new-password"
+                placeholder="Enter the password again"
+                className={inputClass}
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading || !token}
+              className="w-full rounded-xl bg-blue-600 px-4 py-3 font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {busyAction === "create"
+                ? "Creating account..."
+                : "Create staff account"}
+            </button>
+          </form>
+        </div>
+
+       <p className="mt-6 text-center text-sm text-slate-600">
+  Already have an account?{" "}
+  <Link
+    href="/staff/login"
+    className="font-semibold text-violet-700 hover:text-violet-900"
+  >
+    Sign in
+  </Link>
+</p>
       </div>
     </main>
   );
