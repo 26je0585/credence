@@ -15,7 +15,6 @@ export default function StaffLoginPage() {
 
   async function handleLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-
     setError("");
     setLoading(true);
 
@@ -45,6 +44,9 @@ export default function StaffLoginPage() {
     }
   }
 
+  const inputClass =
+    "w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base text-slate-900 caret-violet-700 placeholder:text-slate-400 outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-100";
+
   return (
     <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12">
       <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
@@ -63,7 +65,7 @@ export default function StaffLoginPage() {
           Staff sign in
         </h1>
 
-        <p className="mt-2 text-sm text-slate-500">
+        <p className="mt-2 text-sm text-slate-600">
           Sign in to access events assigned to you.
         </p>
 
@@ -71,7 +73,7 @@ export default function StaffLoginPage() {
           <div>
             <label
               htmlFor="staff-email"
-              className="mb-2 block text-sm font-medium text-slate-700"
+              className="mb-2 block text-sm font-medium text-slate-800"
             >
               Email address
             </label>
@@ -85,14 +87,14 @@ export default function StaffLoginPage() {
               maxLength={255}
               autoComplete="username"
               placeholder="staff@example.com"
-              className="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-100"
+              className={inputClass}
             />
           </div>
 
           <div>
             <label
               htmlFor="staff-password"
-              className="mb-2 block text-sm font-medium text-slate-700"
+              className="mb-2 block text-sm font-medium text-slate-800"
             >
               Password
             </label>
@@ -105,7 +107,7 @@ export default function StaffLoginPage() {
               required
               autoComplete="current-password"
               placeholder="Enter your password"
-              className="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-100"
+              className={inputClass}
             />
           </div>
 
@@ -127,12 +129,9 @@ export default function StaffLoginPage() {
           </button>
         </form>
 
-        <Link
-          href="/login"
-          className="mt-6 block text-center text-sm text-slate-500 hover:text-violet-700"
-        >
-          Organizer sign in
-        </Link>
+        <p className="mt-6 text-center text-xs text-slate-500">
+          Credence Event Staff Portal
+        </p>
       </div>
     </main>
   );

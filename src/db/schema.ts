@@ -290,3 +290,46 @@ export const staffSessions = pgTable(
     index("staff_sessions_expires_at_idx").on(table.expiresAt),
   ],
 );
+// STAFF INVITATIONS TABLE
+// Stores one-time invitation tokens. Only the token hash is stored.
+export const staffInvitations = pgTable(
+  "staff_invitations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+
+    organizerId: uuid("organizer_id")
+      .notNull()
+      .references(() => organizers.id, { onDelete: "cascade" }),
+
+    email: varchar("email", { length: 255 }).notNull(),
+
+    tokenHash: varchar("token_hash", { length: 64 })
+      .notNull()
+      .unique(),
+
+    expiresAt: timestamp("expires_at", {
+      withTimezone: true,
+    }).notNull(),
+
+    usedAt: timestamp("used_at", {
+      withTimezone: true,
+    }),
+
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+    })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("staff_invitations_event_email_idx").on(
+      table.eventId,
+      table.email,
+    ),
+    index("staff_invitations_expires_at_idx").on(table.expiresAt),
+  ],
+); 

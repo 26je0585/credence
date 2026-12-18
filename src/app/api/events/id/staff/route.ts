@@ -1,7 +1,14 @@
 
 import { NextRequest, NextResponse } from "next/server";
-import { and, desc, eq } from "drizzle-orm";
-import { hash } from "bcryptjs";
+import {
+  and,
+  desc,
+  eq,
+  exists,
+  isNull,
+  sql,
+} from "drizzle-orm";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
 
 import { db } from "@/db";
@@ -9,16 +16,18 @@ import {
   events,
   eventStaff,
   staffAccounts,
+  staffInvitations,
+  staffSessions,
 } from "@/db/schema";
 import { getCurrentOrganizer } from "@/lib/auth";
+import { sendStaffEmail } from "@/lib/staff-email";
 
 const eventIdSchema = z.string().uuid();
 
-const addStaffSchema = z.object({
+const inviteSchema = z.object({
   eventId: z.string().uuid(),
-  name: z.string().trim().min(2).max(120).optional(),
   email: z.string().trim().email().max(255),
-  password: z.string().min(8).optional(),
+  resend: z.boolean().optional(),
 });
 
 const updateStaffSchema = z.object({
@@ -27,25 +36,45 @@ const updateStaffSchema = z.object({
   isActive: z.boolean(),
 });
 
+const deleteStaffSchema = z.object({
+  eventId: z.string().uuid(),
+  staffMemberId: z.string().uuid(),
+});
+
+// This deliberately invalid email format marks an anonymized account.
+// It frees the staff member's original email for a future fresh account.
+const DELETED_STAFF_EMAIL_PREFIX = "__deleted_staff__:";
+
 async function getOwnedEvent(eventId: string, organizerId: string) {
   const [event] = await db
     .select({
       id: events.id,
+      title: events.title,
       status: events.status,
+      startsAt: events.startsAt,
+      venue: events.venue,
     })
     .from(events)
     .where(
       and(
         eq(events.id, eventId),
-        eq(events.organizerId, organizerId)
-      )
+        eq(events.organizerId, organizerId),
+      ),
     )
     .limit(1);
 
   return event ?? null;
 }
 
-// GET: List staff assigned to one of the organizer's events.
+function formatEventDate(date: Date) {
+  return new Intl.DateTimeFormat("en-IN", {
+    dateStyle: "long",
+    timeStyle: "short",
+    timeZone: "Asia/Kolkata",
+  }).format(date);
+}
+
+// GET: List assigned staff and pending invitations.
 export async function GET(request: NextRequest) {
   try {
     const organizer = await getCurrentOrganizer();
@@ -53,29 +82,30 @@ export async function GET(request: NextRequest) {
     if (!organizer) {
       return NextResponse.json(
         { error: "Unauthorized. Please log in." },
-        { status: 401 }
+        { status: 401 },
       );
     }
 
-    const rawEventId = request.nextUrl.searchParams.get("eventId");
-    const parsedId = eventIdSchema.safeParse(rawEventId);
+    const parsedId = eventIdSchema.safeParse(
+      request.nextUrl.searchParams.get("eventId"),
+    );
 
     if (!parsedId.success) {
       return NextResponse.json(
         { error: "A valid event ID is required." },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
     const event = await getOwnedEvent(
       parsedId.data,
-      organizer.id
+      organizer.id,
     );
 
     if (!event) {
       return NextResponse.json(
         { error: "Event not found." },
-        { status: 404 }
+        { status: 404 },
       );
     }
 
@@ -90,31 +120,81 @@ export async function GET(request: NextRequest) {
       .from(eventStaff)
       .innerJoin(
         staffAccounts,
-        eq(eventStaff.staffAccountId, staffAccounts.id)
+        eq(eventStaff.staffAccountId, staffAccounts.id),
       )
       .where(eq(eventStaff.eventId, event.id))
       .orderBy(desc(eventStaff.assignedAt));
 
+    const invitations = await db
+      .select({
+        id: staffInvitations.id,
+        email: staffInvitations.email,
+        createdAt: staffInvitations.createdAt,
+        expiresAt: staffInvitations.expiresAt,
+      })
+      .from(staffInvitations)
+      .where(
+        and(
+          eq(staffInvitations.eventId, event.id),
+          isNull(staffInvitations.usedAt),
+        ),
+      )
+      .orderBy(desc(staffInvitations.createdAt));
+
+    const assignedStaff = members.map((member) => {
+      const isDeleted = member.email.startsWith(DELETED_STAFF_EMAIL_PREFIX);
+
+      return {
+        ...member,
+        name: isDeleted ? "Deleted staff account" : member.name,
+        email: isDeleted ? "" : member.email,
+        isActive: isDeleted ? false : member.isActive,
+        status: isDeleted
+          ? "deleted"
+          : member.isActive
+            ? "active"
+            : "inactive",
+        isDeleted,
+        isInvitation: false,
+      };
+    });
+
+    const pendingInvitations = invitations.map((invitation) => ({
+      id: invitation.id,
+      name: "Invitation pending",
+      email: invitation.email,
+      isActive: false,
+      assignedAt: invitation.createdAt,
+      expiresAt: invitation.expiresAt,
+      status:
+        invitation.expiresAt > new Date()
+          ? "pending"
+          : "expired",
+      isDeleted: false,
+      isInvitation: true,
+    }));
+
     return NextResponse.json(
-      { staff: members },
       {
-        status: 200,
+        staff: [...assignedStaff, ...pendingInvitations],
+      },
+      {
         headers: {
           "Cache-Control": "no-store",
         },
-      }
+      },
     );
   } catch (error) {
     console.error("List event staff error:", error);
 
     return NextResponse.json(
       { error: "Unable to retrieve event staff." },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }
 
-// POST: Create a staff account if needed, then assign it to the event.
+// POST: Invite a new staff member or assign an existing account.
 export async function POST(request: NextRequest) {
   try {
     const organizer = await getCurrentOrganizer();
@@ -122,7 +202,7 @@ export async function POST(request: NextRequest) {
     if (!organizer) {
       return NextResponse.json(
         { error: "Unauthorized. Please log in." },
-        { status: 401 }
+        { status: 401 },
       );
     }
 
@@ -133,44 +213,31 @@ export async function POST(request: NextRequest) {
     } catch {
       return NextResponse.json(
         { error: "Invalid JSON request." },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
-    const parsed = addStaffSchema.safeParse(body);
+    const parsed = inviteSchema.safeParse(body);
 
     if (!parsed.success) {
       return NextResponse.json(
-        {
-          error: "Please provide a valid event, email, and staff name.",
-          details: parsed.error.flatten(),
-        },
-        { status: 400 }
+        { error: "Please provide a valid event ID and email." },
+        { status: 400 },
       );
     }
 
     const data = parsed.data;
     const email = data.email.toLowerCase();
 
-    if (
-      data.password &&
-      new TextEncoder().encode(data.password).length > 72
-    ) {
-      return NextResponse.json(
-        { error: "Password must not exceed 72 bytes." },
-        { status: 400 }
-      );
-    }
-
     const event = await getOwnedEvent(
       data.eventId,
-      organizer.id
+      organizer.id,
     );
 
     if (!event) {
       return NextResponse.json(
         { error: "Event not found." },
-        { status: 404 }
+        { status: 404 },
       );
     }
 
@@ -179,122 +246,201 @@ export async function POST(request: NextRequest) {
         {
           error: "Staff can only be assigned to published events.",
         },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
-    let [account] = await db
+    // Check whether this email already has a staff account.
+    const [account] = await db
       .select()
       .from(staffAccounts)
       .where(eq(staffAccounts.email, email))
       .limit(1);
 
-    // Create an account only when this email has never been registered.
-    if (!account) {
-      if (!data.name || !data.password) {
+    // Existing staff account: assign it without changing its password.
+    if (account) {
+      const [existingAssignment] = await db
+        .select({ id: eventStaff.id })
+        .from(eventStaff)
+        .where(
+          and(
+            eq(eventStaff.eventId, event.id),
+            eq(eventStaff.staffAccountId, account.id),
+          ),
+        )
+        .limit(1);
+
+      if (existingAssignment) {
         return NextResponse.json(
           {
-            error:
-              "A name and password are required when creating a new staff account.",
+            error: "This email is already assigned to this event.",
           },
-          { status: 400 }
+          { status: 409 },
         );
       }
 
-      const passwordHash = await hash(data.password, 12);
-
-      const [createdAccount] = await db
-        .insert(staffAccounts)
+      const [assignment] = await db
+        .insert(eventStaff)
         .values({
-          name: data.name,
-          email,
-          passwordHash,
+          eventId: event.id,
+          staffAccountId: account.id,
+          isActive: true,
         })
-        .onConflictDoNothing({
-          target: staffAccounts.email,
-        })
-        .returning();
+        .onConflictDoNothing()
+        .returning({ id: eventStaff.id });
 
-      account = createdAccount;
-
-      // Another request may have created the same account concurrently.
-      if (!account) {
-        const [existingAccount] = await db
-          .select()
-          .from(staffAccounts)
-          .where(eq(staffAccounts.email, email))
-          .limit(1);
-
-        account = existingAccount;
+      if (!assignment) {
+        return NextResponse.json(
+          { error: "This staff member is already assigned." },
+          { status: 409 },
+        );
       }
+
+      const emailSent = await sendStaffEmail({
+        action: "staff_assignment",
+        to: email,
+        eventTitle: event.title,
+        eventDate: formatEventDate(event.startsAt),
+        organizerName: organizer.name,
+      });
+
+      return NextResponse.json({
+        message: emailSent
+          ? "Existing staff account assigned. An email notification was sent."
+          : "Existing staff account assigned. Email notification could not be sent.",
+        emailSent,
+      });
     }
 
-    if (!account) {
-      return NextResponse.json(
-        { error: "Unable to create or find the staff account." },
-        { status: 500 }
-      );
-    }
-
-    const [existingAssignment] = await db
+    // New staff account: create or resend an invitation.
+    const [existingInvitation] = await db
       .select()
-      .from(eventStaff)
+      .from(staffInvitations)
       .where(
         and(
-          eq(eventStaff.eventId, event.id),
-          eq(eventStaff.staffAccountId, account.id)
-        )
+          eq(staffInvitations.eventId, event.id),
+          eq(staffInvitations.email, email),
+          isNull(staffInvitations.usedAt),
+        ),
       )
       .limit(1);
 
-    if (existingAssignment) {
-      await db
-        .update(eventStaff)
-        .set({ isActive: true })
-        .where(eq(eventStaff.id, existingAssignment.id));
-
-      return NextResponse.json({
-        message: "Staff access is active for this event.",
-      });
+    if (existingInvitation && !data.resend) {
+      if (existingInvitation.expiresAt > new Date()) {
+        return NextResponse.json(
+          {
+            error:
+              "An invitation is already pending. Use Resend invitation to send a fresh link.",
+          },
+          { status: 409 },
+        );
+      }
     }
 
-    const [assignment] = await db
-      .insert(eventStaff)
-      .values({
-        eventId: event.id,
-        staffAccountId: account.id,
-        isActive: true,
-      })
-      .onConflictDoNothing()
-      .returning({
-        id: eventStaff.id,
-      });
+    // Generate a new unpredictable one-time token.
+    const token = randomBytes(32).toString("hex");
 
-    if (!assignment) {
+    const tokenHash = createHash("sha256")
+      .update(token)
+      .digest("hex");
+
+    const expiresAt = new Date(
+      Date.now() + 24 * 60 * 60 * 1000,
+    );
+
+    let invitationId: string;
+
+    if (existingInvitation) {
+      const [updated] = await db
+        .update(staffInvitations)
+        .set({
+          tokenHash,
+          expiresAt,
+          createdAt: new Date(),
+        })
+        .where(eq(staffInvitations.id, existingInvitation.id))
+        .returning({ id: staffInvitations.id });
+
+      if (!updated) {
+        return NextResponse.json(
+          { error: "Unable to update the invitation." },
+          { status: 500 },
+        );
+      }
+
+      invitationId = updated.id;
+    } else {
+      const [created] = await db
+        .insert(staffInvitations)
+        .values({
+          eventId: event.id,
+          organizerId: organizer.id,
+          email,
+          tokenHash,
+          expiresAt,
+        })
+        .returning({ id: staffInvitations.id });
+
+      if (!created) {
+        return NextResponse.json(
+          { error: "Unable to create the invitation." },
+          { status: 500 },
+        );
+      }
+
+      invitationId = created.id;
+    }
+
+    const appUrl = (
+      process.env.CREDENCE_APP_URL || request.nextUrl.origin
+    ).replace(/\/+$/, "");
+
+    const invitationLink =
+      `${appUrl}/staff/register?token=${token}`;
+
+    const emailSent = await sendStaffEmail({
+      action: "staff_invitation",
+      to: email,
+      eventTitle: event.title,
+      eventDate: formatEventDate(event.startsAt),
+      organizerName: organizer.name,
+      staffInvitationLink: invitationLink,
+      invitationExpiresAt: expiresAt.toISOString(),
+    });
+
+    if (!emailSent) {
+      console.error(
+        "Staff invitation email failed for invitation:",
+        invitationId,
+      );
+
       return NextResponse.json(
-        { error: "Unable to assign staff to this event." },
-        { status: 409 }
+        {
+          error:
+            "The invitation was saved, but the email could not be sent. Please use Resend invitation.",
+        },
+        { status: 502 },
       );
     }
 
     return NextResponse.json(
       {
-        message: "Staff member assigned successfully.",
-        staffMemberId: assignment.id,
+        message: "Staff invitation email sent successfully.",
+        emailSent: true,
       },
-      { status: 201 }
+      { status: 201 },
     );
   } catch (error) {
-    console.error("Assign event staff error:", error);
+    console.error("Invite event staff error:", error);
 
     return NextResponse.json(
-      { error: "Unable to assign staff. Please try again." },
-      { status: 500 }
+      { error: "Unable to invite staff. Please try again." },
+      { status: 500 },
     );
   }
 }
 
-// PATCH: Activate or deactivate an event staff assignment.
+// PATCH: Activate or deactivate an existing staff assignment.
 export async function PATCH(request: NextRequest) {
   try {
     const organizer = await getCurrentOrganizer();
@@ -302,7 +448,7 @@ export async function PATCH(request: NextRequest) {
     if (!organizer) {
       return NextResponse.json(
         { error: "Unauthorized. Please log in." },
-        { status: 401 }
+        { status: 401 },
       );
     }
 
@@ -313,7 +459,7 @@ export async function PATCH(request: NextRequest) {
     } catch {
       return NextResponse.json(
         { error: "Invalid JSON request." },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
@@ -322,7 +468,7 @@ export async function PATCH(request: NextRequest) {
     if (!parsed.success) {
       return NextResponse.json(
         { error: "Invalid staff assignment details." },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
@@ -330,15 +476,59 @@ export async function PATCH(request: NextRequest) {
 
     const event = await getOwnedEvent(
       data.eventId,
-      organizer.id
+      organizer.id,
     );
 
     if (!event) {
       return NextResponse.json(
         { error: "Event not found." },
-        { status: 404 }
+        { status: 404 },
       );
     }
+
+    const [assignment] = await db
+      .select({
+        id: eventStaff.id,
+        email: staffAccounts.email,
+      })
+      .from(eventStaff)
+      .innerJoin(
+        staffAccounts,
+        eq(eventStaff.staffAccountId, staffAccounts.id),
+      )
+      .where(
+        and(
+          eq(eventStaff.id, data.staffMemberId),
+          eq(eventStaff.eventId, event.id),
+        ),
+      )
+      .limit(1);
+
+    if (!assignment) {
+      return NextResponse.json(
+        { error: "Staff assignment not found." },
+        { status: 404 },
+      );
+    }
+
+    if (assignment.email.startsWith(DELETED_STAFF_EMAIL_PREFIX)) {
+      return NextResponse.json(
+        { error: "This staff account has been permanently deleted." },
+        { status: 409 },
+      );
+    }
+
+    // Include the account check in the UPDATE itself. This prevents an old
+    // browser tab from reactivating an account while global deletion is running.
+    const accountIsNotDeleted = db
+      .select({ id: staffAccounts.id })
+      .from(staffAccounts)
+      .where(
+        and(
+          eq(staffAccounts.id, eventStaff.staffAccountId),
+          sql`NOT starts_with(${staffAccounts.email}, ${DELETED_STAFF_EMAIL_PREFIX})`,
+        ),
+      );
 
     const [updatedAssignment] = await db
       .update(eventStaff)
@@ -346,8 +536,9 @@ export async function PATCH(request: NextRequest) {
       .where(
         and(
           eq(eventStaff.id, data.staffMemberId),
-          eq(eventStaff.eventId, event.id)
-        )
+          eq(eventStaff.eventId, event.id),
+          exists(accountIsNotDeleted),
+        ),
       )
       .returning({
         id: eventStaff.id,
@@ -356,8 +547,8 @@ export async function PATCH(request: NextRequest) {
 
     if (!updatedAssignment) {
       return NextResponse.json(
-        { error: "Staff assignment not found." },
-        { status: 404 }
+        { error: "The staff account was deleted or the assignment is unavailable." },
+        { status: 409 },
       );
     }
 
@@ -372,7 +563,147 @@ export async function PATCH(request: NextRequest) {
 
     return NextResponse.json(
       { error: "Unable to update staff access." },
-      { status: 500 }
+      { status: 500 },
+    );
+  }
+}
+
+
+// DELETE: Permanently revoke one staff account across every Credence event.
+// The account row is anonymized instead of physically removed because historical
+// check-ins reference event_staff, and event_staff references staff_accounts.
+export async function DELETE(request: NextRequest) {
+  try {
+    const organizer = await getCurrentOrganizer();
+
+    if (!organizer) {
+      return NextResponse.json(
+        { error: "Unauthorized. Please log in." },
+        { status: 401 },
+      );
+    }
+
+    let body: unknown;
+
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        { error: "Invalid JSON request." },
+        { status: 400 },
+      );
+    }
+
+    const parsed = deleteStaffSchema.safeParse(body);
+
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Invalid staff account deletion details." },
+        { status: 400 },
+      );
+    }
+
+    const data = parsed.data;
+    const event = await getOwnedEvent(data.eventId, organizer.id);
+
+    if (!event) {
+      return NextResponse.json(
+        { error: "Event not found." },
+        { status: 404 },
+      );
+    }
+
+    // The organizer must be able to manage the event containing this staff row.
+    const [member] = await db
+      .select({
+        staffAccountId: eventStaff.staffAccountId,
+        email: staffAccounts.email,
+      })
+      .from(eventStaff)
+      .innerJoin(
+        staffAccounts,
+        eq(eventStaff.staffAccountId, staffAccounts.id),
+      )
+      .where(
+        and(
+          eq(eventStaff.id, data.staffMemberId),
+          eq(eventStaff.eventId, event.id),
+        ),
+      )
+      .limit(1);
+
+    if (!member) {
+      return NextResponse.json(
+        { error: "Staff assignment not found." },
+        { status: 404 },
+      );
+    }
+
+    if (member.email.startsWith(DELETED_STAFF_EMAIL_PREFIX)) {
+      return NextResponse.json(
+        { error: "This staff account has already been deleted." },
+        { status: 409 },
+      );
+    }
+
+    const deletedAt = new Date();
+    const anonymizedEmail =
+      `${DELETED_STAFF_EMAIL_PREFIX}${member.staffAccountId}:${randomUUID()}`;
+
+    // First disable every assignment. Even if a later step fails, the staff
+    // member cannot scan for any event while the organizer retries deletion.
+    await db
+      .update(eventStaff)
+      .set({ isActive: false })
+      .where(eq(eventStaff.staffAccountId, member.staffAccountId));
+
+    // Make every outstanding invitation for the old email unusable.
+    await db
+      .update(staffInvitations)
+      .set({ usedAt: deletedAt })
+      .where(
+        and(
+          eq(staffInvitations.email, member.email),
+          isNull(staffInvitations.usedAt),
+        ),
+      );
+
+    // Anonymize the account row to preserve historical check-in references.
+    // The original email becomes available for a completely new registration.
+    await db
+      .update(staffAccounts)
+      .set({
+        name: "Deleted staff account",
+        email: anonymizedEmail,
+        passwordHash: randomBytes(64).toString("hex"),
+      })
+      .where(eq(staffAccounts.id, member.staffAccountId));
+
+    // Ensure every assignment is inactive after the account has been tombstoned.
+    // The PATCH route also checks the tombstone atomically before reactivation.
+    await db
+      .update(eventStaff)
+      .set({ isActive: false })
+      .where(eq(eventStaff.staffAccountId, member.staffAccountId));
+
+    // Revoke sessions on all devices, including a session created during deletion.
+    await db
+      .delete(staffSessions)
+      .where(eq(staffSessions.staffAccountId, member.staffAccountId));
+
+    return NextResponse.json({
+      message:
+        "Staff account permanently deleted. Access to all events has been revoked, and historical attendance records have been preserved.",
+    });
+  } catch (error) {
+    console.error("Delete staff account error:", error);
+
+    return NextResponse.json(
+      {
+        error:
+          "Unable to complete staff account deletion. All completed access revocations remain in effect; please refresh and try again.",
+      },
+      { status: 500 },
     );
   }
 }
