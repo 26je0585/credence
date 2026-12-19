@@ -13,10 +13,12 @@ type Participant = {
   participantType: "student" | "external";
   createdAt: string;
   checkedInAt: string | null;
+  ticketRevokedAt: string | null;
 };
 
 type ApiResponse = {
   error?: string;
+  message?: string;
   participants?: Participant[];
 };
 
@@ -53,6 +55,12 @@ export default function EventParticipantsPanel({
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+
+  const [ticketBusyId, setTicketBusyId] =
+    useState<string | null>(null);
+
+  const [ticketError, setTicketError] = useState("");
+  const [ticketNotice, setTicketNotice] = useState("");
 
   async function handleCopyLink() {
     setCopyMessage("");
@@ -113,6 +121,65 @@ export default function EventParticipantsPanel({
     }
   }
 
+  async function manageTicket(
+    participant: Participant,
+    action: "revoke" | "regenerate"
+  ) {
+    if (ticketBusyId !== null) return;
+
+    const confirmationMessage =
+      action === "revoke"
+        ? `Revoke the ticket belonging to ${participant.attendeeName}?`
+        : `Generate a new QR ticket and email it to ${participant.attendeeEmail}?`;
+
+    if (!window.confirm(confirmationMessage)) {
+      return;
+    }
+
+    setTicketBusyId(participant.id);
+    setTicketError("");
+    setTicketNotice("");
+
+    try {
+      const response = await fetch("/api/events/id/tickets", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          eventId,
+          registrationId: participant.id,
+          action,
+        }),
+      });
+
+      const data = (await response.json()) as ApiResponse;
+
+      if (!response.ok) {
+        throw new Error(
+          data.error || "Ticket operation failed."
+        );
+      }
+
+      setTicketNotice(
+        data.message || "Ticket updated successfully."
+      );
+
+      await loadParticipants();
+    } catch (err) {
+      setTicketError(
+        err instanceof Error
+          ? err.message
+          : "Unable to manage the ticket."
+      );
+
+      // Refresh in case the ticket was revoked after an email failure.
+      await loadParticipants();
+    } finally {
+      setTicketBusyId(null);
+    }
+  }
+
   if (eventStatus === "draft") {
     return null;
   }
@@ -127,7 +194,7 @@ export default function EventParticipantsPanel({
         eventStatus={eventStatus}
       />
 
-      <div className="mt-6 border-t border-blue-100 pt-5 pb-1 flex flex-wrap items-center justify-between gap-3">
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-blue-100 pb-1 pt-5">
         <div>
           <h4 className="font-bold text-slate-900">
             Participant management
@@ -229,6 +296,24 @@ export default function EventParticipantsPanel({
             </p>
           )}
 
+          {ticketError && (
+            <p
+              role="alert"
+              className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700"
+            >
+              {ticketError}
+            </p>
+          )}
+
+          {ticketNotice && (
+            <p
+              role="status"
+              className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700"
+            >
+              {ticketNotice}
+            </p>
+          )}
+
           {loading && participants === null && (
             <p className="mt-4 text-sm text-slate-500">
               Loading participants...
@@ -243,53 +328,100 @@ export default function EventParticipantsPanel({
 
           {participants !== null && participants.length > 0 && (
             <div className="mt-4 space-y-3">
-              {participants.map((participant, index) => (
-                <article
-                  key={participant.id}
-                  className="rounded-lg border border-slate-200 p-4"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div>
-                      <p className="font-semibold text-slate-900">
-                        {index + 1}. {participant.attendeeName}
-                      </p>
+              {participants.map((participant, index) => {
+                const isCheckedIn =
+                  participant.checkedInAt !== null;
 
-                      <p className="mt-1 break-all text-sm text-slate-600">
-                        {participant.attendeeEmail}
-                      </p>
+                const isRevoked =
+                  participant.ticketRevokedAt !== null;
+
+                const isBusy =
+                  ticketBusyId === participant.id;
+
+                return (
+                  <article
+                    key={participant.id}
+                    className="rounded-lg border border-slate-200 p-4"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="font-semibold text-slate-900">
+                          {index + 1}. {participant.attendeeName}
+                        </p>
+
+                        <p className="mt-1 break-all text-sm text-slate-600">
+                          {participant.attendeeEmail}
+                        </p>
+                      </div>
+
+                      <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold capitalize text-blue-700">
+                        {participant.participantType}
+                      </span>
                     </div>
 
-                    <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold capitalize text-blue-700">
-                      {participant.participantType}
-                    </span>
-                  </div>
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      {isCheckedIn ? (
+                        <>
+                          <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
+                            Checked in
+                          </span>
 
-                  <div className="mt-3 flex flex-wrap items-center gap-2">
-                    {participant.checkedInAt ? (
-                      <>
-                        <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
-                          Checked in
+                          <span className="text-xs text-slate-500">
+                            {formatRegistrationDate(
+                              participant.checkedInAt!
+                            )}
+                          </span>
+                        </>
+                      ) : isRevoked ? (
+                        <span className="rounded-full bg-red-50 px-3 py-1 text-xs font-semibold text-red-700">
+                          Ticket revoked
                         </span>
+                      ) : (
+                        <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700">
+                          Not checked in
+                        </span>
+                      )}
+                    </div>
 
-                        <span className="text-xs text-slate-500">
-                          {formatRegistrationDate(
-                            participant.checkedInAt
-                          )}
-                        </span>
-                      </>
-                    ) : (
-                      <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700">
-                        Not checked in
-                      </span>
+                    <p className="mt-2 text-xs text-slate-400">
+                      Registered:{" "}
+                      {formatRegistrationDate(participant.createdAt)}
+                    </p>
+
+                    {eventStatus === "published" && !isCheckedIn && (
+                      <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-4">
+                        {!isRevoked && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void manageTicket(participant, "revoke")
+                            }
+                            disabled={ticketBusyId !== null}
+                            className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 transition hover:bg-red-100 disabled:opacity-50"
+                          >
+                            {isBusy
+                              ? "Please wait..."
+                              : "Revoke ticket"}
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void manageTicket(participant, "regenerate")
+                          }
+                          disabled={ticketBusyId !== null}
+                          className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:opacity-50"
+                        >
+                          {isBusy
+                            ? "Please wait..."
+                            : "Regenerate and email QR"}
+                        </button>
+                      </div>
                     )}
-                  </div>
-
-                  <p className="mt-2 text-xs text-slate-400">
-                    Registered:{" "}
-                    {formatRegistrationDate(participant.createdAt)}
-                  </p>
-                </article>
-              ))}
+                  </article>
+                );
+              })}
             </div>
           )}
         </div>

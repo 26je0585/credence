@@ -1,3 +1,4 @@
+
 import {
   pgTable,
   pgEnum,
@@ -102,7 +103,6 @@ export const staffAccounts = pgTable("staff_accounts", {
 });
 
 // EVENT STAFF TABLE
-// Connects staff accounts to the events they are allowed to manage.
 export const eventStaff = pgTable(
   "event_staff",
   {
@@ -155,11 +155,17 @@ export const registrations = pgTable(
 
     participantType: participantTypeEnum("participant_type").notNull(),
 
-    ticketCode: varchar("ticket_code", {
+    // Only the SHA-256 hash is stored.
+    ticketCodeHash: varchar("ticket_code_hash", {
       length: 64,
     })
       .notNull()
       .unique(),
+
+    // A revoked ticket cannot be used for check-in.
+    ticketRevokedAt: timestamp("ticket_revoked_at", {
+      withTimezone: true,
+    }),
 
     createdAt: timestamp("created_at", {
       withTimezone: true,
@@ -193,13 +199,10 @@ export const checkIns = pgTable(
         onDelete: "cascade",
       }),
 
-    // Filled when an organizer performs the check-in.
     checkedInBy: uuid("checked_in_by").references(() => organizers.id, {
       onDelete: "cascade",
     }),
 
-    // Filled when an assigned staff member performs the check-in.
-    // Keep the event-staff assignment for attendance history.
     staffMemberId: uuid("staff_member_id").references(() => eventStaff.id, {
       onDelete: "restrict",
     }),
@@ -215,7 +218,6 @@ export const checkIns = pgTable(
 
     index("check_ins_event_id_idx").on(table.eventId),
 
-    // Every check-in must have exactly one recorded actor.
     check(
       "check_ins_exactly_one_actor",
       sql`(
@@ -290,8 +292,8 @@ export const staffSessions = pgTable(
     index("staff_sessions_expires_at_idx").on(table.expiresAt),
   ],
 );
+
 // STAFF INVITATIONS TABLE
-// Stores one-time invitation tokens. Only the token hash is stored.
 export const staffInvitations = pgTable(
   "staff_invitations",
   {
@@ -332,4 +334,95 @@ export const staffInvitations = pgTable(
     ),
     index("staff_invitations_expires_at_idx").on(table.expiresAt),
   ],
-); 
+);
+
+// INVALID TICKET SCAN ATTEMPTS
+export const ticketScanAttempts = pgTable(
+  "ticket_scan_attempts",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+
+    staffAccountId: uuid("staff_account_id")
+      .notNull()
+      .references(() => staffAccounts.id, {
+        onDelete: "cascade",
+      }),
+
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, {
+        onDelete: "cascade",
+      }),
+
+    attemptedAt: timestamp("attempted_at", {
+      withTimezone: true,
+    })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("ticket_scan_attempts_staff_attempted_idx").on(
+      table.staffAccountId,
+      table.attemptedAt,
+    ),
+
+    index("ticket_scan_attempts_event_attempted_idx").on(
+      table.eventId,
+      table.attemptedAt,
+    ),
+  ],
+);
+
+// SHORT-LIVED, ONE-TIME CHECK-IN CONFIRMATION TOKENS
+export const ticketCheckInPreviews = pgTable(
+  "ticket_check_in_previews",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+
+    staffAccountId: uuid("staff_account_id")
+      .notNull()
+      .references(() => staffAccounts.id, {
+        onDelete: "cascade",
+      }),
+
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, {
+        onDelete: "cascade",
+      }),
+
+    registrationId: uuid("registration_id")
+      .notNull()
+      .references(() => registrations.id, {
+        onDelete: "cascade",
+      }),
+
+    tokenHash: varchar("token_hash", { length: 64 })
+      .notNull()
+      .unique(),
+
+    expiresAt: timestamp("expires_at", {
+      withTimezone: true,
+    }).notNull(),
+
+    usedAt: timestamp("used_at", {
+      withTimezone: true,
+    }),
+
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+    })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("ticket_check_in_previews_staff_idx").on(
+      table.staffAccountId,
+      table.expiresAt,
+    ),
+
+    index("ticket_check_in_previews_registration_idx").on(
+      table.registrationId,
+    ),
+  ],
+);

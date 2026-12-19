@@ -36,7 +36,6 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Confirm that this event belongs to the logged-in organizer.
     const [event] = await db
       .select({ id: events.id })
       .from(events)
@@ -55,7 +54,6 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Retrieve registrations and their attendance status.
     const participants = await db
       .select({
         id: registrations.id,
@@ -64,6 +62,7 @@ export async function GET(request: NextRequest) {
         participantType: registrations.participantType,
         createdAt: registrations.createdAt,
         checkedInAt: checkIns.checkedInAt,
+        ticketRevokedAt: registrations.ticketRevokedAt,
       })
       .from(registrations)
       .leftJoin(

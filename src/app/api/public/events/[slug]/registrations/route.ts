@@ -2,11 +2,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
-import { randomBytes } from "node:crypto";
-import QRCode from "qrcode";
 
 import { db } from "@/db";
 import { events, registrations } from "@/db/schema";
+
+import {
+  generateTicketCode,
+  hashTicketCode,
+} from "@/lib/ticket-crypto";
+
+import { sendParticipantTicketEmail } from "@/lib/participant-ticket-email";
 
 export const runtime = "nodejs";
 
@@ -66,7 +71,6 @@ export async function POST(
     const data = parsed.data;
     const normalizedEmail = data.attendeeEmail.toLowerCase();
 
-    // Find the published event.
     const [event] = await db
       .select()
       .from(events)
@@ -85,7 +89,6 @@ export async function POST(
       );
     }
 
-    // Check whether registration is still open.
     const now = new Date();
 
     if (
@@ -98,7 +101,6 @@ export async function POST(
       );
     }
 
-    // Prevent the same email from registering twice.
     const [existingRegistration] = await db
       .select({ id: registrations.id })
       .from(registrations)
@@ -119,10 +121,12 @@ export async function POST(
       );
     }
 
-    // Generate a unique ticket code.
-    const ticketCode = randomBytes(16).toString("hex");
+    // Keep the original credential only in server memory.
+    const ticketCode = generateTicketCode();
 
-    // Save the registration in the database first.
+    // Store only its SHA-256 hash.
+    const ticketCodeHash = hashTicketCode(ticketCode);
+
     const [createdRegistration] = await db
       .insert(registrations)
       .values({
@@ -130,103 +134,35 @@ export async function POST(
         attendeeName: data.attendeeName,
         attendeeEmail: normalizedEmail,
         participantType: data.participantType,
-        ticketCode,
+        ticketCodeHash,
       })
       .returning({
         attendeeName: registrations.attendeeName,
-        ticketCode: registrations.ticketCode,
       });
 
-    // Send the confirmation email using Google Apps Script.
+    // Send the original ticket credential to the participant.
     // Email failure does not cancel the saved registration.
-    let emailSent = false;
+    const emailSent = await sendParticipantTicketEmail({
+      to: normalizedEmail,
+      attendeeName: createdRegistration.attendeeName,
+      eventTitle: event.title,
+      eventStartsAt: event.startsAt,
+      venue: event.venue ?? "To be announced",
+      ticketCode,
+    });
 
-    const webhookUrl = process.env.CREDENCE_EMAIL_WEBHOOK_URL;
-    const sharedSecret = process.env.CREDENCE_EMAIL_SHARED_SECRET;
-
-    if (webhookUrl && sharedSecret) {
-      try {
-        // Create the ticket QR image.
-        const qrBuffer = await QRCode.toBuffer(ticketCode, {
-          type: "png",
-          width: 280,
-          margin: 2,
-          errorCorrectionLevel: "H",
-        });
-
-        // Format the event date and time.
-        const eventDate = new Intl.DateTimeFormat("en-IN", {
-          dateStyle: "long",
-          timeStyle: "short",
-          timeZone: "Asia/Kolkata",
-        }).format(event.startsAt);
-
-        // Send registration details and QR image to Apps Script.
-        const emailResponse = await fetch(webhookUrl, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          redirect: "follow",
-          cache: "no-store",
-          body: JSON.stringify({
-            secret: sharedSecret,
-            to: normalizedEmail,
-            attendeeName: createdRegistration.attendeeName,
-            eventTitle: event.title,
-            eventDate,
-            venue: event.venue ?? "To be announced",
-            ticketCode,
-            qrBase64: qrBuffer.toString("base64"),
-          }),
-        });
-
-        // Check the JSON response from Apps Script.
-        const responseText = await emailResponse.text();
-        let serviceSucceeded = false;
-
-        try {
-          const result: unknown = JSON.parse(responseText);
-
-          if (
-            typeof result === "object" &&
-            result !== null &&
-            "success" in result
-          ) {
-            serviceSucceeded = result.success === true;
-          }
-        } catch {
-          serviceSucceeded = false;
-        }
-
-        emailSent = emailResponse.ok && serviceSucceeded;
-
-        if (!emailSent) {
-          console.error(
-            "Confirmation email service reported a failure.",
-            emailResponse.status
-          );
-        }
-      } catch (emailError) {
-        console.error("Confirmation email request failed:", emailError);
-      }
-    } else {
-      console.error(
-        "Credence email service environment variables are missing."
-      );
-    }
-
-    // Return the successful registration result.
     return NextResponse.json(
       {
         message: "Registration successful.",
         emailSent,
-        registration: createdRegistration,
+        registration: {
+          attendeeName: createdRegistration.attendeeName,
+          ticketCode,
+        },
       },
       { status: 201 }
     );
   } catch (error) {
-    // Handle duplicate registrations, including database-level conflicts.
     if (isUniqueViolation(error)) {
       return NextResponse.json(
         {
