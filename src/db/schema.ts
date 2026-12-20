@@ -1,3 +1,4 @@
+
 import {
   pgTable,
   pgEnum,
@@ -23,24 +24,16 @@ export const participantTypeEnum = pgEnum("participant_type", [
   "external",
 ]);
 
-// ORGANIZERS TABLE
 export const organizers = pgTable("organizers", {
   id: uuid("id").defaultRandom().primaryKey(),
-
   name: varchar("name", { length: 120 }).notNull(),
-
   email: varchar("email", { length: 255 }).notNull().unique(),
-
   passwordHash: text("password_hash").notNull(),
-
-  createdAt: timestamp("created_at", {
-    withTimezone: true,
-  })
+  createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
     .notNull(),
 });
 
-// EVENTS TABLE
 export const events = pgTable("events", {
   id: uuid("id").defaultRandom().primaryKey(),
 
@@ -49,20 +42,12 @@ export const events = pgTable("events", {
     .references(() => organizers.id, { onDelete: "cascade" }),
 
   title: varchar("title", { length: 180 }).notNull(),
-
   slug: varchar("slug", { length: 200 }).notNull().unique(),
-
   description: text("description"),
-
   venue: varchar("venue", { length: 255 }),
 
-  startsAt: timestamp("starts_at", {
-    withTimezone: true,
-  }).notNull(),
-
-  endsAt: timestamp("ends_at", {
-    withTimezone: true,
-  }).notNull(),
+  startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+  endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
 
   registrationDeadline: timestamp("registration_deadline", {
     withTimezone: true,
@@ -70,39 +55,26 @@ export const events = pgTable("events", {
 
   status: eventStatusEnum("status").default("draft").notNull(),
 
-  createdAt: timestamp("created_at", {
-    withTimezone: true,
-  })
+  createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
     .notNull(),
 
-  updatedAt: timestamp("updated_at", {
-    withTimezone: true,
-  })
+  updatedAt: timestamp("updated_at", { withTimezone: true })
     .defaultNow()
     .notNull()
     .$onUpdate(() => new Date()),
 });
 
-// STAFF ACCOUNTS TABLE
 export const staffAccounts = pgTable("staff_accounts", {
   id: uuid("id").defaultRandom().primaryKey(),
-
   name: varchar("name", { length: 120 }).notNull(),
-
   email: varchar("email", { length: 255 }).notNull().unique(),
-
   passwordHash: text("password_hash").notNull(),
-
-  createdAt: timestamp("created_at", {
-    withTimezone: true,
-  })
+  createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
     .notNull(),
 });
 
-// EVENT STAFF TABLE
-// Connects staff accounts to the events they are allowed to manage.
 export const eventStaff = pgTable(
   "event_staff",
   {
@@ -118,9 +90,7 @@ export const eventStaff = pgTable(
 
     isActive: boolean("is_active").default(true).notNull(),
 
-    assignedAt: timestamp("assigned_at", {
-      withTimezone: true,
-    })
+    assignedAt: timestamp("assigned_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
   },
@@ -133,7 +103,7 @@ export const eventStaff = pgTable(
   ],
 );
 
-// REGISTRATIONS TABLE
+// Only the SHA-256 hash of a ticket is stored.
 export const registrations = pgTable(
   "registrations",
   {
@@ -141,29 +111,23 @@ export const registrations = pgTable(
 
     eventId: uuid("event_id")
       .notNull()
-      .references(() => events.id, {
-        onDelete: "cascade",
-      }),
+      .references(() => events.id, { onDelete: "cascade" }),
 
-    attendeeName: varchar("attendee_name", {
-      length: 160,
-    }).notNull(),
+    attendeeName: varchar("attendee_name", { length: 160 }).notNull(),
 
-    attendeeEmail: varchar("attendee_email", {
-      length: 255,
-    }).notNull(),
+    attendeeEmail: varchar("attendee_email", { length: 255 }).notNull(),
 
     participantType: participantTypeEnum("participant_type").notNull(),
 
-    ticketCode: varchar("ticket_code", {
-      length: 64,
-    })
+    ticketCodeHash: varchar("ticket_code_hash", { length: 64 })
       .notNull()
       .unique(),
 
-    createdAt: timestamp("created_at", {
+    ticketRevokedAt: timestamp("ticket_revoked_at", {
       withTimezone: true,
-    })
+    }),
+
+    createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
   },
@@ -175,7 +139,6 @@ export const registrations = pgTable(
   ],
 );
 
-// CHECK-INS TABLE
 export const checkIns = pgTable(
   "check_ins",
   {
@@ -183,39 +146,31 @@ export const checkIns = pgTable(
 
     registrationId: uuid("registration_id")
       .notNull()
-      .references(() => registrations.id, {
-        onDelete: "cascade",
-      }),
+      .references(() => registrations.id, { onDelete: "cascade" }),
 
     eventId: uuid("event_id")
       .notNull()
-      .references(() => events.id, {
-        onDelete: "cascade",
-      }),
+      .references(() => events.id, { onDelete: "cascade" }),
 
-    // Filled when an organizer performs the check-in.
     checkedInBy: uuid("checked_in_by").references(() => organizers.id, {
       onDelete: "cascade",
     }),
 
-    // Filled when an assigned staff member performs the check-in.
-    // Keep the event-staff assignment for attendance history.
     staffMemberId: uuid("staff_member_id").references(() => eventStaff.id, {
       onDelete: "restrict",
     }),
 
-    checkedInAt: timestamp("checked_in_at", {
-      withTimezone: true,
-    })
+    checkedInAt: timestamp("checked_in_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
   },
   (table) => [
-    uniqueIndex("check_ins_registration_id_unique").on(table.registrationId),
+    uniqueIndex("check_ins_registration_id_unique").on(
+      table.registrationId,
+    ),
 
     index("check_ins_event_id_idx").on(table.eventId),
 
-    // Every check-in must have exactly one recorded actor.
     check(
       "check_ins_exactly_one_actor",
       sql`(
@@ -227,7 +182,6 @@ export const checkIns = pgTable(
   ],
 );
 
-// ORGANIZER SESSIONS TABLE
 export const sessions = pgTable(
   "sessions",
   {
@@ -237,19 +191,13 @@ export const sessions = pgTable(
       .notNull()
       .references(() => organizers.id, { onDelete: "cascade" }),
 
-    tokenHash: varchar("token_hash", {
-      length: 64,
-    })
+    tokenHash: varchar("token_hash", { length: 64 })
       .notNull()
       .unique(),
 
-    expiresAt: timestamp("expires_at", {
-      withTimezone: true,
-    }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 
-    createdAt: timestamp("created_at", {
-      withTimezone: true,
-    })
+    createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
   },
@@ -259,7 +207,6 @@ export const sessions = pgTable(
   ],
 );
 
-// STAFF SESSIONS TABLE
 export const staffSessions = pgTable(
   "staff_sessions",
   {
@@ -269,19 +216,13 @@ export const staffSessions = pgTable(
       .notNull()
       .references(() => staffAccounts.id, { onDelete: "cascade" }),
 
-    tokenHash: varchar("token_hash", {
-      length: 64,
-    })
+    tokenHash: varchar("token_hash", { length: 64 })
       .notNull()
       .unique(),
 
-    expiresAt: timestamp("expires_at", {
-      withTimezone: true,
-    }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 
-    createdAt: timestamp("created_at", {
-      withTimezone: true,
-    })
+    createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
   },
@@ -290,8 +231,7 @@ export const staffSessions = pgTable(
     index("staff_sessions_expires_at_idx").on(table.expiresAt),
   ],
 );
-// STAFF INVITATIONS TABLE
-// Stores one-time invitation tokens. Only the token hash is stored.
+
 export const staffInvitations = pgTable(
   "staff_invitations",
   {
@@ -311,17 +251,11 @@ export const staffInvitations = pgTable(
       .notNull()
       .unique(),
 
-    expiresAt: timestamp("expires_at", {
-      withTimezone: true,
-    }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 
-    usedAt: timestamp("used_at", {
-      withTimezone: true,
-    }),
+    usedAt: timestamp("used_at", { withTimezone: true }),
 
-    createdAt: timestamp("created_at", {
-      withTimezone: true,
-    })
+    createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
   },
@@ -332,4 +266,78 @@ export const staffInvitations = pgTable(
     ),
     index("staff_invitations_expires_at_idx").on(table.expiresAt),
   ],
-); 
+);
+
+// Short-lived, one-use staff confirmation tokens.
+// Only token hashes are stored.
+export const ticketCheckInPreviews = pgTable(
+  "ticket_check_in_previews",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+
+    staffAccountId: uuid("staff_account_id")
+      .notNull()
+      .references(() => staffAccounts.id, { onDelete: "cascade" }),
+
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+
+    registrationId: uuid("registration_id")
+      .notNull()
+      .references(() => registrations.id, { onDelete: "cascade" }),
+
+    tokenHash: varchar("token_hash", { length: 64 })
+      .notNull()
+      .unique(),
+
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+
+    usedAt: timestamp("used_at", { withTimezone: true }),
+
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("ticket_check_in_previews_staff_idx").on(
+      table.staffAccountId,
+      table.expiresAt,
+    ),
+
+    index("ticket_check_in_previews_registration_idx").on(
+      table.registrationId,
+    ),
+  ],
+);
+
+// Records scan attempts for rate limiting.
+export const ticketScanAttempts = pgTable(
+  "ticket_scan_attempts",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+
+    staffAccountId: uuid("staff_account_id")
+      .notNull()
+      .references(() => staffAccounts.id, { onDelete: "cascade" }),
+
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+
+    attemptedAt: timestamp("attempted_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("ticket_scan_attempts_staff_attempted_idx").on(
+      table.staffAccountId,
+      table.attemptedAt,
+    ),
+
+    index("ticket_scan_attempts_event_attempted_idx").on(
+      table.eventId,
+      table.attemptedAt,
+    ),
+  ],
+);

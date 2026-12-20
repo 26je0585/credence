@@ -57,6 +57,13 @@
       "when": 1797585884829,
       "tag": "0007_add_staff_invitations",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797752381323,
+      "tag": "0008_secure_ticket_credentials",
+      "breakpoints": true
     }
   ]
 }

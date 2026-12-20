@@ -9,14 +9,21 @@ type Props = {
   eventTitle: string;
 };
 
-type CheckInResponse = {
-  error?: string;
-  message?: string;
-  participant?: {
+type TicketPreview = {
+  confirmationToken: string;
+  expiresAt: string;
+  participant: {
     name: string;
-    email: string;
     participantType: "student" | "external";
   };
+};
+
+type ApiResponse = {
+  error?: string;
+  message?: string;
+  participant?: TicketPreview["participant"];
+  confirmationToken?: string;
+  expiresAt?: string;
 };
 
 export default function StaffCheckInPanel({
@@ -24,13 +31,17 @@ export default function StaffCheckInPanel({
   eventTitle,
 }: Props) {
   const [ticketCode, setTicketCode] = useState("");
-  const [checkingIn, setCheckingIn] = useState(false);
+
+  const [checking, setChecking] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
+
+  const [preview, setPreview] = useState<TicketPreview | null>(null);
 
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const checkInLock = useRef(false);
+  const requestLock = useRef(false);
 
   async function submitTicketCode(code: string) {
     const normalizedCode = code.trim();
@@ -40,53 +51,66 @@ export default function StaffCheckInPanel({
       return;
     }
 
-    if (checkInLock.current) {
-      return;
-    }
+    if (requestLock.current) return;
 
-    checkInLock.current = true;
-    setCheckingIn(true);
+    requestLock.current = true;
+
+    setChecking(true);
     setError("");
     setNotice("");
+    setPreview(null);
 
     try {
-      const response = await fetch("/api/events/id/check-in", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
+      const response = await fetch(
+        "/api/events/id/tickets/preview",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          cache: "no-store",
+          body: JSON.stringify({
+            eventId,
+            ticketCode: normalizedCode,
+          }),
         },
-        body: JSON.stringify({
-          eventId,
-          ticketCode: normalizedCode,
-        }),
-      });
-
-      const data = (await response.json()) as CheckInResponse;
-
-      if (!response.ok) {
-        throw new Error(data.error || "Check-in failed.");
-      }
-
-      setNotice(
-        `${data.participant?.name ?? "Participant"} checked in successfully.`
       );
 
+      const data = (await response.json()) as ApiResponse;
+
+      if (!response.ok) {
+        throw new Error(data.error || "Ticket verification failed.");
+      }
+
+      if (
+        !data.participant ||
+        !data.confirmationToken ||
+        !data.expiresAt
+      ) {
+        throw new Error("Invalid ticket preview response.");
+      }
+
+      setPreview({
+        participant: data.participant,
+        confirmationToken: data.confirmationToken,
+        expiresAt: data.expiresAt,
+      });
+
       setTicketCode("");
-      setScannerOpen(false);
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
-          : "Unable to complete check-in."
+          : "Unable to verify this ticket.",
       );
     } finally {
-      checkInLock.current = false;
-      setCheckingIn(false);
+      requestLock.current = false;
+      setChecking(false);
     }
   }
 
-  async function handleManualCheckIn(
-    event: FormEvent<HTMLFormElement>
+  async function handleManualVerification(
+    event: FormEvent<HTMLFormElement>,
   ) {
     event.preventDefault();
     await submitTicketCode(ticketCode);
@@ -95,6 +119,58 @@ export default function StaffCheckInPanel({
   function handleScanDetected(code: string) {
     setScannerOpen(false);
     void submitTicketCode(code);
+  }
+
+  async function confirmCheckIn() {
+    if (!preview || confirming) return;
+
+    setConfirming(true);
+    setError("");
+    setNotice("");
+
+    try {
+      const response = await fetch(
+        "/api/events/id/tickets/confirm",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          cache: "no-store",
+          body: JSON.stringify({
+            eventId,
+            confirmationToken: preview.confirmationToken,
+          }),
+        },
+      );
+
+      const data = (await response.json()) as ApiResponse;
+
+      if (!response.ok) {
+        throw new Error(data.error || "Check-in failed.");
+      }
+
+      setNotice(
+        `${data.participant?.name ?? "Participant"} checked in successfully.`,
+      );
+
+      setPreview(null);
+      setTicketCode("");
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to complete check-in.",
+      );
+    } finally {
+      setConfirming(false);
+    }
+  }
+
+  function cancelPreview() {
+    setPreview(null);
+    setError("");
+    setNotice("Ticket preview cancelled.");
   }
 
   return (
@@ -108,43 +184,122 @@ export default function StaffCheckInPanel({
       </h2>
 
       <p className="mt-2 text-sm text-slate-600">
-        Scan a participant QR ticket or enter its ticket code manually.
+        Scan a participant QR ticket or enter its code manually.
       </p>
 
-      <form
-        onSubmit={handleManualCheckIn}
-        className="mt-6 flex flex-col gap-3 sm:flex-row"
-      >
-        <input
-          value={ticketCode}
-          onChange={(event) => setTicketCode(event.target.value)}
-          placeholder="Enter ticket code"
-          maxLength={64}
-          autoComplete="off"
-          className="min-w-0 flex-1 rounded-lg border border-slate-300 px-4 py-3 text-sm outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-100"
-        />
+      {!preview && (
+        <>
+          <form
+            onSubmit={handleManualVerification}
+            className="mt-6 flex flex-col gap-3 sm:flex-row"
+          >
+            <input
+              value={ticketCode}
+              onChange={(event) => setTicketCode(event.target.value)}
+              placeholder="Enter ticket code"
+              maxLength={64}
+              autoComplete="off"
+              disabled={checking}
+              className="min-w-0 flex-1 rounded-lg border border-slate-300 px-4 py-3 text-sm outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-100"
+            />
 
-        <button
-          type="submit"
-          disabled={checkingIn || !ticketCode.trim()}
-          className="rounded-lg bg-violet-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {checkingIn ? "Checking in..." : "Manual check-in"}
-        </button>
-      </form>
+            <button
+              type="submit"
+              disabled={checking || !ticketCode.trim()}
+              className="rounded-lg bg-violet-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {checking ? "Verifying..." : "Verify ticket"}
+            </button>
+          </form>
 
-      <button
-        type="button"
-        onClick={() => {
-          setError("");
-          setNotice("");
-          setScannerOpen((current) => !current);
-        }}
-        disabled={checkingIn}
-        className="mt-4 rounded-lg border border-violet-200 bg-violet-50 px-5 py-3 text-sm font-semibold text-violet-800 transition hover:bg-violet-100 disabled:opacity-50"
-      >
-        {scannerOpen ? "Close QR scanner" : "Open camera QR scanner"}
-      </button>
+          <button
+            type="button"
+            onClick={() => {
+              setError("");
+              setNotice("");
+              setScannerOpen((current) => !current);
+            }}
+            disabled={checking}
+            className="mt-4 rounded-lg border border-violet-200 bg-violet-50 px-5 py-3 text-sm font-semibold text-violet-800 transition hover:bg-violet-100 disabled:opacity-50"
+          >
+            {scannerOpen ? "Close QR scanner" : "Open camera QR scanner"}
+          </button>
+
+          {scannerOpen && (
+            <QrScanner
+              onCodeDetected={handleScanDetected}
+              onClose={() => setScannerOpen(false)}
+            />
+          )}
+        </>
+      )}
+
+      {checking && (
+        <p className="mt-4 text-sm text-violet-700">
+          Verifying ticket...
+        </p>
+      )}
+
+      {preview && (
+        <div className="mt-6 rounded-xl border border-violet-200 bg-violet-50 p-5">
+          <div className="flex items-center gap-2 text-emerald-700">
+            <span className="text-xl">✓</span>
+            <span className="font-bold">Ticket verified</span>
+          </div>
+
+          <h3 className="mt-4 text-lg font-bold text-slate-900">
+            Participant details
+          </h3>
+
+          <div className="mt-3 rounded-lg border border-slate-200 bg-white p-4">
+            <p className="text-xs font-semibold uppercase tracking-widest text-slate-500">
+              Participant name
+            </p>
+
+            <p className="mt-1 text-lg font-bold text-slate-900">
+              {preview.participant.name}
+            </p>
+
+            <p className="mt-4 text-xs font-semibold uppercase tracking-widest text-slate-500">
+              Participant type
+            </p>
+
+            <p className="mt-1 font-semibold capitalize text-slate-900">
+              {preview.participant.participantType}
+            </p>
+          </div>
+
+          <p className="mt-4 rounded-lg bg-amber-100 p-3 text-sm leading-6 text-amber-900">
+            Verify the participant photo ID and ensure that the
+            person presenting the QR ticket matches the registered name.
+          </p>
+
+          <p className="mt-3 text-xs text-slate-500">
+            This preview expires at{" "}
+            {new Date(preview.expiresAt).toLocaleTimeString("en-IN")}.
+          </p>
+
+          <div className="mt-5 flex flex-col gap-3 sm:flex-row">
+            <button
+              type="button"
+              onClick={confirmCheckIn}
+              disabled={confirming}
+              className="flex-1 rounded-lg bg-emerald-600 px-5 py-3 font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+            >
+              {confirming ? "Confirming..." : "Confirm Check-In"}
+            </button>
+
+            <button
+              type="button"
+              onClick={cancelPreview}
+              disabled={confirming}
+              className="rounded-lg border border-slate-300 bg-white px-5 py-3 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
 
       {notice && (
         <p
@@ -162,13 +317,6 @@ export default function StaffCheckInPanel({
         >
           {error}
         </p>
-      )}
-
-      {scannerOpen && (
-        <QrScanner
-          onCodeDetected={handleScanDetected}
-          onClose={() => setScannerOpen(false)}
-        />
       )}
     </section>
   );

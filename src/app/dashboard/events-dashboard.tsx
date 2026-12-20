@@ -352,6 +352,7 @@ function EventFormFields({
           id={`${prefix}-venue`}
           value={values.venue}
           onChange={(event) => update("venue", event.target.value)}
+          required
           maxLength={255}
           placeholder="Example: Main Auditorium"
           className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"

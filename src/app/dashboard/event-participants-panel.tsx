@@ -13,11 +13,18 @@ type Participant = {
   participantType: "student" | "external";
   createdAt: string;
   checkedInAt: string | null;
+  ticketRevokedAt: string | null;
 };
 
 type ApiResponse = {
   error?: string;
+  message?: string;
   participants?: Participant[];
+};
+
+type TicketMessage = {
+  text: string;
+  isError: boolean;
 };
 
 type Props = {
@@ -48,27 +55,32 @@ export default function EventParticipantsPanel({
   const [copyMessage, setCopyMessage] = useState("");
 
   const [isOpen, setIsOpen] = useState(false);
+
   const [participants, setParticipants] =
     useState<Participant[] | null>(null);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
+  const [ticketActionLoadingId, setTicketActionLoadingId] =
+    useState<string | null>(null);
+
+  const [ticketMessages, setTicketMessages] =
+    useState<Record<string, TicketMessage>>({});
+
   async function handleCopyLink() {
     setCopyMessage("");
 
     const registrationUrl = new URL(
       `/events/${encodeURIComponent(slug)}`,
-      window.location.origin
+      window.location.origin,
     ).toString();
 
     try {
       await navigator.clipboard.writeText(registrationUrl);
       setCopyMessage("Registration link copied successfully!");
     } catch {
-      setCopyMessage(
-        "Copy was blocked. You can copy the link manually."
-      );
+      setCopyMessage("Copy was blocked. You can copy the link manually.");
     }
   }
 
@@ -79,17 +91,13 @@ export default function EventParticipantsPanel({
     try {
       const response = await fetch(
         `/api/events/id/registrations?id=${encodeURIComponent(eventId)}`,
-        {
-          cache: "no-store",
-        }
+        { cache: "no-store" },
       );
 
       const data = (await response.json()) as ApiResponse;
 
       if (!response.ok) {
-        throw new Error(
-          data.error || "Unable to load participants."
-        );
+        throw new Error(data.error || "Unable to load participants.");
       }
 
       setParticipants(data.participants ?? []);
@@ -97,7 +105,7 @@ export default function EventParticipantsPanel({
       setError(
         err instanceof Error
           ? err.message
-          : "Unable to load participants."
+          : "Unable to load participants.",
       );
     } finally {
       setLoading(false);
@@ -113,12 +121,78 @@ export default function EventParticipantsPanel({
     }
   }
 
+  async function handleTicketAction(
+    participant: Participant,
+    action: "revoke" | "replace",
+  ) {
+    const actionMessage =
+      action === "revoke"
+        ? `Revoke the QR ticket for ${participant.attendeeName}? The current QR will stop working.`
+        : `Generate a new QR ticket for ${participant.attendeeName}? The old QR will stop working and the new ticket will be emailed to the participant.`;
+
+    if (!window.confirm(actionMessage)) {
+      return;
+    }
+
+    setTicketActionLoadingId(participant.id);
+
+    setTicketMessages((current) => ({
+      ...current,
+      [participant.id]: {
+        text: "",
+        isError: false,
+      },
+    }));
+
+    try {
+      const response = await fetch("/api/events/id/tickets", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          eventId,
+          registrationId: participant.id,
+          action,
+        }),
+      });
+
+      const data = (await response.json()) as ApiResponse;
+
+      if (!response.ok) {
+        throw new Error(data.error || "Unable to update the ticket.");
+      }
+
+      setTicketMessages((current) => ({
+        ...current,
+        [participant.id]: {
+          text: data.message || "Ticket updated successfully.",
+          isError: false,
+        },
+      }));
+
+      await loadParticipants();
+    } catch (err) {
+      setTicketMessages((current) => ({
+        ...current,
+        [participant.id]: {
+          text:
+            err instanceof Error
+              ? err.message
+              : "Unable to update the ticket.",
+          isError: true,
+        },
+      }));
+    } finally {
+      setTicketActionLoadingId(null);
+    }
+  }
+
   if (eventStatus === "draft") {
     return null;
   }
 
-  const registrationPath =
-    `/events/${encodeURIComponent(slug)}`;
+  const registrationPath = `/events/${encodeURIComponent(slug)}`;
 
   return (
     <section className="mt-5 rounded-xl border border-blue-100 bg-blue-50/50 p-5">
@@ -127,14 +201,14 @@ export default function EventParticipantsPanel({
         eventStatus={eventStatus}
       />
 
-      <div className="mt-6 border-t border-blue-100 pt-5 pb-1 flex flex-wrap items-center justify-between gap-3">
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-blue-100 pt-5 pb-1">
         <div>
           <h4 className="font-bold text-slate-900">
             Participant management
           </h4>
 
           <p className="mt-1 text-sm text-slate-600">
-            Share the event link, view registrations and manage attendance.
+            Share the event link, view registrations and manage tickets.
           </p>
         </div>
 
@@ -175,10 +249,7 @@ export default function EventParticipantsPanel({
           </div>
 
           {copyMessage && (
-            <p
-              role="status"
-              className="mt-2 text-sm text-emerald-700"
-            >
+            <p role="status" className="mt-2 text-sm text-emerald-700">
               {copyMessage}
             </p>
           )}
@@ -243,53 +314,143 @@ export default function EventParticipantsPanel({
 
           {participants !== null && participants.length > 0 && (
             <div className="mt-4 space-y-3">
-              {participants.map((participant, index) => (
-                <article
-                  key={participant.id}
-                  className="rounded-lg border border-slate-200 p-4"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div>
-                      <p className="font-semibold text-slate-900">
-                        {index + 1}. {participant.attendeeName}
-                      </p>
+              {participants.map((participant, index) => {
+                const revoked = Boolean(participant.ticketRevokedAt);
+                const checkedIn = Boolean(participant.checkedInAt);
 
-                      <p className="mt-1 break-all text-sm text-slate-600">
-                        {participant.attendeeEmail}
-                      </p>
+                const actionLoading =
+                  ticketActionLoadingId === participant.id;
+
+                const ticketMessage = ticketMessages[participant.id];
+
+                return (
+                  <article
+                    key={participant.id}
+                    className="rounded-lg border border-slate-200 p-4"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="font-semibold text-slate-900">
+                          {index + 1}. {participant.attendeeName}
+                        </p>
+
+                        <p className="mt-1 break-all text-sm text-slate-600">
+                          {participant.attendeeEmail}
+                        </p>
+                      </div>
+
+                      <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold capitalize text-blue-700">
+                        {participant.participantType}
+                      </span>
                     </div>
 
-                    <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold capitalize text-blue-700">
-                      {participant.participantType}
-                    </span>
-                  </div>
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      {checkedIn ? (
+                        <>
+                          <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
+                            Checked in
+                          </span>
 
-                  <div className="mt-3 flex flex-wrap items-center gap-2">
-                    {participant.checkedInAt ? (
-                      <>
-                        <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
-                          Checked in
+                          <span className="text-xs text-slate-500">
+                            {formatRegistrationDate(
+                              participant.checkedInAt!,
+                            )}
+                          </span>
+                        </>
+                      ) : (
+                        <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700">
+                          Not checked in
                         </span>
+                      )}
+                    </div>
 
-                        <span className="text-xs text-slate-500">
-                          {formatRegistrationDate(
-                            participant.checkedInAt
-                          )}
-                        </span>
-                      </>
-                    ) : (
-                      <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700">
-                        Not checked in
-                      </span>
-                    )}
-                  </div>
+                    <p className="mt-2 text-xs text-slate-400">
+                      Registered:{" "}
+                      {formatRegistrationDate(participant.createdAt)}
+                    </p>
 
-                  <p className="mt-2 text-xs text-slate-400">
-                    Registered:{" "}
-                    {formatRegistrationDate(participant.createdAt)}
-                  </p>
-                </article>
-              ))}
+                    <div className="mt-4 border-t border-slate-100 pt-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-semibold text-slate-500">
+                            TICKET STATUS
+                          </p>
+
+                          <span
+                            className={`mt-1 inline-block rounded-full px-3 py-1 text-xs font-semibold ${
+                              revoked
+                                ? "bg-red-50 text-red-700"
+                                : "bg-emerald-50 text-emerald-700"
+                            }`}
+                          >
+                            {revoked ? "Revoked" : "Active"}
+                          </span>
+                        </div>
+
+                        {!checkedIn && (
+                          <div className="flex flex-wrap gap-2">
+                            {!revoked && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleTicketAction(
+                                    participant,
+                                    "revoke",
+                                  )
+                                }
+                                disabled={actionLoading}
+                                className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
+                              >
+                                Revoke ticket
+                              </button>
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleTicketAction(
+                                  participant,
+                                  "replace",
+                                )
+                              }
+                              disabled={actionLoading}
+                              className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                            >
+                              {actionLoading
+                                ? "Processing..."
+                                : "Replace ticket"}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {checkedIn && (
+                        <p className="mt-2 text-xs text-slate-500">
+                          Ticket management is disabled after check-in.
+                        </p>
+                      )}
+
+                      <p className="mt-2 text-xs text-slate-400">
+                        The original QR credential and its database hash
+                        are never displayed here.
+                      </p>
+
+                      {ticketMessage?.text && (
+                        <p
+                          role="status"
+                          className={`mt-3 rounded-lg p-3 text-sm ${
+                            ticketMessage.isError
+                              ? "bg-red-50 text-red-700"
+                              : "bg-emerald-50 text-emerald-700"
+                          }`}
+                        >
+                          {ticketMessage.text}
+                        </p>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           )}
         </div>

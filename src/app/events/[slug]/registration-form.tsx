@@ -13,6 +13,7 @@ type Props = {
 type RegistrationResponse = {
   message?: string;
   error?: string;
+  emailSent?: boolean;
   registration?: {
     attendeeName: string;
     ticketCode: string;
@@ -25,15 +26,19 @@ export default function RegistrationForm({
 }: Props) {
   const [attendeeName, setAttendeeName] = useState("");
   const [attendeeEmail, setAttendeeEmail] = useState("");
+
   const [participantType, setParticipantType] =
     useState<"student" | "external">("student");
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+
   const [ticketCode, setTicketCode] = useState("");
   const [registeredName, setRegisteredName] = useState("");
   const [qrCodeUrl, setQrCodeUrl] = useState("");
+
   const [qrError, setQrError] = useState("");
+  const [emailSent, setEmailSent] = useState(false);
 
   useEffect(() => {
     if (!ticketCode) return;
@@ -58,12 +63,12 @@ export default function RegistrationForm({
         }
       } catch {
         if (!cancelled) {
-          setQrError("Could not generate your QR ticket. Please keep your ticket code safe.");
+          setQrError("Could not generate your QR ticket.");
         }
       }
     }
 
-    generateQRCode();
+    void generateQRCode();
 
     return () => {
       cancelled = true;
@@ -89,7 +94,7 @@ export default function RegistrationForm({
             attendeeEmail,
             participantType,
           }),
-        }
+        },
       );
 
       const data = (await response.json()) as RegistrationResponse;
@@ -104,11 +109,12 @@ export default function RegistrationForm({
 
       setRegisteredName(data.registration.attendeeName);
       setTicketCode(data.registration.ticketCode);
+      setEmailSent(data.emailSent === true);
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
-          : "Something went wrong. Please try again."
+          : "Something went wrong. Please try again.",
       );
     } finally {
       setSubmitting(false);
@@ -130,6 +136,17 @@ export default function RegistrationForm({
           Thank you, {registeredName}. Your registration has been recorded.
         </p>
 
+        {emailSent ? (
+          <p className="mt-3 rounded-lg bg-emerald-100 p-3 text-sm text-emerald-800">
+            Your QR ticket has also been sent to your email address.
+          </p>
+        ) : (
+          <p className="mt-3 rounded-lg bg-amber-100 p-3 text-sm text-amber-900">
+            Your registration is saved, but the confirmation email could
+            not be sent. Please download your QR ticket below.
+          </p>
+        )}
+
         <div className="mt-6 rounded-xl border border-emerald-200 bg-white p-4">
           <p className="text-center text-xs font-bold tracking-widest text-slate-500">
             YOUR QR TICKET
@@ -147,7 +164,7 @@ export default function RegistrationForm({
 
               <a
                 href={qrCodeUrl}
-                download={`credence-ticket-${ticketCode}.png`}
+                download={`credence-ticket-${slug}.png`}
                 className="mt-4 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-blue-700"
               >
                 Download QR Ticket
@@ -163,17 +180,9 @@ export default function RegistrationForm({
             </p>
           )}
 
-          <p className="mt-6 text-xs font-bold tracking-widest text-slate-500">
-            YOUR TICKET CODE
-          </p>
-
-          <p className="mt-2 break-all font-mono text-lg font-bold text-slate-900">
-            {ticketCode}
-          </p>
-
-          <p className="mt-3 text-xs leading-5 text-slate-500">
-            Keep your QR ticket safe. It will be used to identify your
-            registration during event check-in.
+          <p className="mt-6 text-center text-xs leading-5 text-slate-500">
+            Keep your QR ticket private. Present it to the authorized
+            event staff during check-in.
           </p>
         </div>
       </div>
@@ -271,7 +280,7 @@ export default function RegistrationForm({
             value={participantType}
             onChange={(event) =>
               setParticipantType(
-                event.target.value as "student" | "external"
+                event.target.value as "student" | "external",
               )
             }
             className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
