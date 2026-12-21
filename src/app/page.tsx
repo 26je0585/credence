@@ -4,56 +4,83 @@ import Link from "next/link";
 const features = [
   {
     number: "01",
-    icon: "01",
+    icon: "REG",
     title: "Simple Registration",
     description:
-      "One public event link lets students and external participants register without complications.",
+      "One public event link lets students and external participants register easily and receive their entry tickets by email.",
     label: "STUDENT + EXTERNAL",
   },
   {
     number: "02",
     icon: "QR",
-    title: "Smart QR Check-In",
+    title: "Secure QR Check-In",
     description:
-      "Give every participant a unique ticket and let authorized staff verify attendance instantly.",
-    label: "FAST ENTRY",
+      "Every participant receives a unique ticket. Authorized event staff scan and verify tickets before confirming attendance.",
+    label: "STAFF VERIFIED",
   },
   {
     number: "03",
-    icon: "PDF",
-    title: "Verified Certificates",
+    icon: "LIVE",
+    title: "Live Attendance Tracking",
     description:
-      "Generate certificates for verified attendees with a QR code anyone can use to check authenticity.",
-    label: "PUBLIC VERIFICATION",
+      "Organizers can monitor registrations, checked-in participants, pending arrivals and participant categories from the dashboard.",
+    label: "REAL-TIME UPDATES",
   },
   {
     number: "04",
-    icon: "AI",
-    title: "AI Event Insights",
+    icon: "PDF",
+    title: "PDF Certificates",
     description:
-      "Turn participant feedback into evidence-backed themes and an editable event recap.",
-    label: "EVIDENCE-BASED",
+      "Generate certificates for eligible participants after an event closes and deliver their PDF certificates through email.",
+    label: "EMAIL DELIVERY",
   },
 ];
 
 const steps = [
   {
     number: "01",
-    title: "Create an event",
+    title: "Create and publish an event",
     description:
-      "Organizers publish an event and share its registration link.",
+      "Organizers create events, configure registration dates and share a public registration link.",
   },
   {
     number: "02",
-    title: "Scan and check in",
+    title: "Register and check in",
     description:
-      "Participants show their QR tickets and staff verify them at the venue.",
+      "Participants register and receive QR tickets. Authorized staff verify tickets and confirm attendance at the venue.",
   },
   {
     number: "03",
-    title: "Verify certificates",
+    title: "Track attendance and issue certificates",
     description:
-      "Checked-in attendees receive certificates that anyone can verify.",
+      "Organizers monitor participant attendance. After closing the event, certificates can be generated and emailed to eligible attendees.",
+  },
+];
+
+const workflow = [
+  {
+    number: "01",
+    title: "Participant Registration",
+    description: "Public event registration and QR ticket delivery",
+    tag: "REGISTRATION",
+  },
+  {
+    number: "02",
+    title: "Staff QR Verification",
+    description: "Secure ticket scanning and attendance confirmation",
+    tag: "CHECK-IN",
+  },
+  {
+    number: "03",
+    title: "Attendance Dashboard",
+    description: "Participant details and continuously refreshed statistics",
+    tag: "LIVE TRACKING",
+  },
+  {
+    number: "04",
+    title: "Certificate Generation",
+    description: "PDF certificates for eligible participants by email",
+    tag: "CERTIFICATES",
   },
 ];
 
@@ -114,7 +141,7 @@ export default function Home() {
 
       {/* Hero section */}
       <section className="relative">
-        <div className="mx-auto grid max-w-7xl items-center gap-14 px-6 py-24 lg:grid-cols-2 lg:py-32">
+        <div className="mx-auto grid max-w-7xl items-center gap-14 px-6 py-20 lg:grid-cols-2 lg:py-28">
           <div>
             <div className="mb-7 inline-flex items-center gap-2 rounded-full border border-blue-100 bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-700">
               <span className="size-2 rounded-full bg-blue-600" />
@@ -128,9 +155,10 @@ export default function Home() {
             </h1>
 
             <p className="mt-7 max-w-xl text-lg leading-8 text-slate-600">
-              From the first registration to the final certificate,
-              Credence brings event management, QR check-in and certificate
-              verification together in one platform.
+              From the first registration to attendance tracking and
+              the final certificate, Credence brings event management,
+              secure QR check-in and participant management together
+              in one platform.
             </p>
 
             <div className="mt-9 flex flex-wrap gap-4">
@@ -161,76 +189,79 @@ export default function Home() {
             </p>
           </div>
 
-          {/* Dashboard preview */}
+          {/* Credence workflow preview */}
           <div className="relative">
             <div className="absolute -inset-8 rounded-full bg-blue-200/30 blur-3xl" />
 
             <div className="relative rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl shadow-slate-200/70 sm:p-8">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <p className="text-sm font-medium text-slate-500">
-                    EVENT OVERVIEW
+                  <p className="text-sm font-medium tracking-wider text-blue-600">
+                    CREDENCE WORKSPACE
                   </p>
 
-                  <h2 className="mt-2 text-xl font-bold">
-                    Campus Innovation Summit
+                  <h2 className="mt-2 text-2xl font-bold text-slate-900">
+                    One connected workflow.
                   </h2>
                 </div>
 
                 <span className="rounded-full bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700">
-                  Published
+                  END-TO-END
                 </span>
               </div>
 
-              <div className="mt-8 grid grid-cols-2 gap-4">
-                <div className="rounded-2xl bg-blue-50 p-5">
-                  <p className="text-sm text-slate-600">Registrations</p>
+              <p className="mt-3 text-sm leading-6 text-slate-500">
+                Manage every stage of an event from registration
+                to participant recognition.
+              </p>
 
-                  <p className="mt-2 text-3xl font-bold text-blue-700">
-                    248
-                  </p>
-                </div>
+              <div className="mt-7 space-y-3">
+                {workflow.map((item) => (
+                  <div
+                    key={item.number}
+                    className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 transition hover:border-blue-200 hover:bg-blue-50/50"
+                  >
+                    <div className="grid size-12 shrink-0 place-items-center rounded-xl bg-slate-950 text-sm font-bold text-white">
+                      {item.number}
+                    </div>
 
-                <div className="rounded-2xl bg-emerald-50 p-5">
-                  <p className="text-sm text-slate-600">Checked in</p>
+                    <div className="min-w-0 flex-1">
+                      <h3 className="font-bold text-slate-900">
+                        {item.title}
+                      </h3>
 
-                  <p className="mt-2 text-3xl font-bold text-emerald-700">
-                    176
-                  </p>
-                </div>
+                      <p className="mt-1 text-xs leading-5 text-slate-500 sm:text-sm">
+                        {item.description}
+                      </p>
+                    </div>
+
+                    <span className="hidden rounded-full bg-white px-3 py-2 text-[10px] font-bold tracking-wider text-blue-700 sm:inline-block">
+                      {item.tag}
+                    </span>
+                  </div>
+                ))}
               </div>
 
-              <div className="mt-7">
-                <div className="flex justify-between text-sm">
-                  <span className="font-semibold">Attendance progress</span>
-                  <span className="text-slate-500">71%</span>
-                </div>
+              <div className="mt-6 rounded-2xl border border-blue-100 bg-blue-50 p-5">
+                <div className="flex items-center gap-3">
+                  <div className="grid size-10 place-items-center rounded-xl bg-blue-600 text-lg font-bold text-white">
+                    C
+                  </div>
 
-                <div className="mt-3 h-3 overflow-hidden rounded-full bg-slate-100">
-                  <div className="h-full w-[71%] rounded-full bg-blue-600" />
-                </div>
-              </div>
+                  <div>
+                    <p className="font-bold text-slate-900">
+                      Everything in one place
+                    </p>
 
-              <div className="mt-8 flex items-center justify-between rounded-2xl border border-slate-200 p-5">
-                <div>
-                  <p className="text-xs font-semibold tracking-wider text-slate-400">
-                    TICKET PREVIEW
-                  </p>
-
-                  <p className="mt-2 font-bold">Participant Ticket</p>
-
-                  <p className="mt-1 text-sm text-slate-500">
-                    Unique QR identification
-                  </p>
-                </div>
-
-                <div className="grid size-16 place-items-center rounded-xl bg-slate-950 text-sm font-bold text-white">
-                  QR
+                    <p className="mt-1 text-xs text-slate-600">
+                      Organizer, staff and participant workflows.
+                    </p>
+                  </div>
                 </div>
               </div>
 
               <p className="mt-4 text-center text-xs text-slate-400">
-                Illustrative dashboard preview · Sample figures
+                An overview of Credence platform capabilities
               </p>
             </div>
           </div>
@@ -253,8 +284,8 @@ export default function Home() {
             </h2>
 
             <p className="mt-5 leading-7 text-slate-600">
-              A connected platform that makes event participation,
-              attendance tracking and certificate verification easier.
+              A connected platform that simplifies event registration,
+              attendance management and certificate distribution.
             </p>
           </div>
 
@@ -264,7 +295,7 @@ export default function Home() {
                 key={feature.number}
                 className="rounded-2xl border border-slate-200 bg-[#f8fafc] p-6 transition hover:-translate-y-1 hover:border-blue-200 hover:shadow-lg"
               >
-                <div className="grid size-12 place-items-center rounded-xl bg-blue-100 font-bold text-blue-700">
+                <div className="grid size-12 place-items-center rounded-xl bg-blue-100 text-xs font-bold text-blue-700">
                   {feature.icon}
                 </div>
 
@@ -298,8 +329,8 @@ export default function Home() {
             </h2>
 
             <p className="mx-auto mt-5 max-w-2xl leading-7 text-slate-600">
-              Three simple stages connect event organizers, participants
-              and certificate verification.
+              Three simple stages connect event organizers,
+              participants and event staff.
             </p>
           </div>
 
@@ -307,7 +338,7 @@ export default function Home() {
             {steps.map((step) => (
               <div
                 key={step.number}
-                className="rounded-2xl border border-slate-200 bg-white p-8"
+                className="rounded-2xl border border-slate-200 bg-white p-8 transition hover:border-blue-200 hover:shadow-lg"
               >
                 <p className="text-4xl font-bold text-blue-200">
                   {step.number}
@@ -326,7 +357,7 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Closing section */}
+      {/* About / Closing section */}
       <section id="about" className="bg-slate-950 px-6 py-20 text-white">
         <div className="mx-auto max-w-5xl text-center">
           <p className="text-sm font-bold tracking-widest text-blue-400">
@@ -338,15 +369,22 @@ export default function Home() {
           </h2>
 
           <p className="mx-auto mt-6 max-w-2xl leading-8 text-slate-300">
-            Making college events easier to organize, smoother to attend
-            and simpler to verify.
+            Making college events easier to organize, smoother
+            to attend and simpler to manage.
           </p>
+
+          <Link
+            href="/register"
+            className="mt-9 inline-flex rounded-xl bg-blue-600 px-7 py-4 font-semibold text-white transition hover:bg-blue-700"
+          >
+            Get started →
+          </Link>
         </div>
       </section>
 
       {/* Footer */}
       <footer className="border-t border-slate-800 bg-slate-950 px-6 py-7 text-center text-sm text-slate-400">
-        © 2026 Credence. Event Check-In & Certificate Verification.
+        © 2026 Credence. Event Check-In & Certificate Management Platform.
       </footer>
     </main>
   );
