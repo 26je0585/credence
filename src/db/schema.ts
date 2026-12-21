@@ -182,6 +182,47 @@ export const checkIns = pgTable(
   ],
 );
 
+// Certificates issued to participants who successfully checked in.
+export const certificates = pgTable(
+  "certificates",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+
+    registrationId: uuid("registration_id")
+      .notNull()
+      .references(() => registrations.id, { onDelete: "cascade" }),
+
+    certificateNumber: varchar("certificate_number", {
+      length: 80,
+    }).notNull(),
+
+    issuedAt: timestamp("issued_at", {
+      withTimezone: true,
+    })
+      .defaultNow()
+      .notNull(),
+
+    emailSentAt: timestamp("email_sent_at", {
+      withTimezone: true,
+    }),
+  },
+  (table) => [
+    uniqueIndex("certificates_registration_id_unique").on(
+      table.registrationId,
+    ),
+
+    uniqueIndex("certificates_number_unique").on(
+      table.certificateNumber,
+    ),
+
+    index("certificates_event_id_idx").on(table.eventId),
+  ],
+);
+
 export const sessions = pgTable(
   "sessions",
   {

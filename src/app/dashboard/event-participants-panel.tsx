@@ -2,7 +2,7 @@
 "use client";
 
 import EventStaffPanel from "./event-staff-panel";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 type EventStatus = "draft" | "published" | "closed";
 
@@ -14,12 +14,18 @@ type Participant = {
   createdAt: string;
   checkedInAt: string | null;
   ticketRevokedAt: string | null;
+
+  certificateNumber: string | null;
+  certificateIssuedAt: string | null;
+  certificateEmailSentAt: string | null;
 };
 
 type ApiResponse = {
   error?: string;
   message?: string;
   participants?: Participant[];
+  certificateNumber?: string;
+  emailSent?: boolean;
 };
 
 type TicketMessage = {
@@ -68,6 +74,15 @@ export default function EventParticipantsPanel({
   const [ticketMessages, setTicketMessages] =
     useState<Record<string, TicketMessage>>({});
 
+  const [certificateActionLoadingId, setCertificateActionLoadingId] =
+    useState<string | null>(null);
+
+  const [certificateMessages, setCertificateMessages] =
+    useState<Record<string, TicketMessage>>({});
+
+  const [lastUpdatedAt, setLastUpdatedAt] =
+    useState<Date | null>(null);
+
   async function handleCopyLink() {
     setCopyMessage("");
 
@@ -84,40 +99,67 @@ export default function EventParticipantsPanel({
     }
   }
 
-  async function loadParticipants() {
-    setLoading(true);
-    setError("");
-
-    try {
-      const response = await fetch(
-        `/api/events/id/registrations?id=${encodeURIComponent(eventId)}`,
-        { cache: "no-store" },
-      );
-
-      const data = (await response.json()) as ApiResponse;
-
-      if (!response.ok) {
-        throw new Error(data.error || "Unable to load participants.");
+  const loadParticipants = useCallback(
+    async (silent = false) => {
+      if (!silent) {
+        setLoading(true);
       }
 
-      setParticipants(data.participants ?? []);
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to load participants.",
-      );
-    } finally {
-      setLoading(false);
+      setError("");
+
+      try {
+        const response = await fetch(
+          `/api/events/id/registrations?id=${encodeURIComponent(eventId)}`,
+          { cache: "no-store" },
+        );
+
+        const data = (await response.json()) as ApiResponse;
+
+        if (!response.ok) {
+          throw new Error(
+            data.error || "Unable to load participants.",
+          );
+        }
+
+        setParticipants(data.participants ?? []);
+        setLastUpdatedAt(new Date());
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Unable to load participants.",
+        );
+      } finally {
+        if (!silent) {
+          setLoading(false);
+        }
+      }
+    },
+    [eventId],
+  );
+
+  // Automatically refresh the open participant panel every 10 seconds.
+  useEffect(() => {
+    if (!isOpen) {
+      return;
     }
-  }
+
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void loadParticipants(true);
+      }
+    }, 10000);
+
+    return () => window.clearInterval(interval);
+  }, [isOpen, loadParticipants]);
 
   function handleToggleParticipants() {
     const nextState = !isOpen;
+
     setIsOpen(nextState);
 
-    if (nextState && participants === null && !loading) {
-      void loadParticipants();
+    if (nextState) {
+      void loadParticipants(participants !== null);
     }
   }
 
@@ -160,7 +202,9 @@ export default function EventParticipantsPanel({
       const data = (await response.json()) as ApiResponse;
 
       if (!response.ok) {
-        throw new Error(data.error || "Unable to update the ticket.");
+        throw new Error(
+          data.error || "Unable to update the ticket.",
+        );
       }
 
       setTicketMessages((current) => ({
@@ -171,7 +215,7 @@ export default function EventParticipantsPanel({
         },
       }));
 
-      await loadParticipants();
+      await loadParticipants(true);
     } catch (err) {
       setTicketMessages((current) => ({
         ...current,
@@ -188,11 +232,99 @@ export default function EventParticipantsPanel({
     }
   }
 
+  async function handleCertificateAction(
+    participant: Participant,
+  ) {
+    setCertificateActionLoadingId(participant.id);
+
+    setCertificateMessages((current) => ({
+      ...current,
+      [participant.id]: {
+        text: "",
+        isError: false,
+      },
+    }));
+
+    try {
+      const response = await fetch(
+        "/api/events/id/certificates",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            eventId,
+            registrationId: participant.id,
+          }),
+        },
+      );
+
+      const data = (await response.json()) as ApiResponse;
+
+      if (!response.ok) {
+        throw new Error(
+          data.error || "Unable to generate the certificate.",
+        );
+      }
+
+      setCertificateMessages((current) => ({
+        ...current,
+        [participant.id]: {
+          text:
+            data.message ||
+            "Certificate emailed successfully.",
+          isError: false,
+        },
+      }));
+
+      await loadParticipants(true);
+    } catch (err) {
+      setCertificateMessages((current) => ({
+        ...current,
+        [participant.id]: {
+          text:
+            err instanceof Error
+              ? err.message
+              : "Unable to generate the certificate.",
+          isError: true,
+        },
+      }));
+
+      await loadParticipants(true);
+    } finally {
+      setCertificateActionLoadingId(null);
+    }
+  }
+
   if (eventStatus === "draft") {
     return null;
   }
 
   const registrationPath = `/events/${encodeURIComponent(slug)}`;
+
+  const checkedInCount =
+    participants?.filter((p) => Boolean(p.checkedInAt)).length ?? 0;
+
+  const notArrivedCount =
+    (participants?.length ?? 0) - checkedInCount;
+
+  const studentCount =
+    participants?.filter(
+      (p) => p.participantType === "student",
+    ).length ?? 0;
+
+  const externalCount =
+    participants?.filter(
+      (p) => p.participantType === "external",
+    ).length ?? 0;
+
+  const attendanceRate =
+    !participants || participants.length === 0
+      ? 0
+      : Math.round(
+          (checkedInCount / participants.length) * 100,
+        );
 
   return (
     <section className="mt-5 rounded-xl border border-blue-100 bg-blue-50/50 p-5">
@@ -259,7 +391,8 @@ export default function EventParticipantsPanel({
       {eventStatus === "closed" && (
         <p className="mt-4 text-sm text-slate-600">
           This event is closed. New registrations and check-ins are disabled,
-          but you can still view existing registrations.
+          but you can still view existing registrations and issue certificates
+          to eligible participants.
         </p>
       )}
 
@@ -291,6 +424,60 @@ export default function EventParticipantsPanel({
             </button>
           </div>
 
+          {participants !== null && (
+            <>
+              <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+                {[
+                  {
+                    label: "Registered",
+                    value: participants.length,
+                  },
+                  {
+                    label: "Checked in",
+                    value: checkedInCount,
+                  },
+                  {
+                    label: "Not arrived",
+                    value: notArrivedCount,
+                  },
+                  {
+                    label: "Students",
+                    value: studentCount,
+                  },
+                  {
+                    label: "External",
+                    value: externalCount,
+                  },
+                ].map((item) => (
+                  <div
+                    key={item.label}
+                    className="rounded-xl border border-slate-200 bg-slate-50 p-4"
+                  >
+                    <p className="text-xs font-medium text-slate-500">
+                      {item.label}
+                    </p>
+
+                    <p className="mt-2 text-2xl font-bold text-slate-900">
+                      {item.value}
+                    </p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="mt-3 rounded-lg bg-blue-50 px-4 py-3 text-sm text-blue-800">
+                Attendance rate:{" "}
+                <strong>{attendanceRate}%</strong>
+
+                <span className="ml-3 text-xs text-blue-600">
+                  Auto-refreshes every 10 seconds
+                  {lastUpdatedAt
+                    ? ` · Updated ${lastUpdatedAt.toLocaleTimeString("en-IN")}`
+                    : ""}
+                </span>
+              </div>
+            </>
+          )}
+
           {error && (
             <p
               role="alert"
@@ -321,7 +508,14 @@ export default function EventParticipantsPanel({
                 const actionLoading =
                   ticketActionLoadingId === participant.id;
 
-                const ticketMessage = ticketMessages[participant.id];
+                const ticketMessage =
+                  ticketMessages[participant.id];
+
+                const certificateMessage =
+                  certificateMessages[participant.id];
+
+                const certificateLoading =
+                  certificateActionLoadingId === participant.id;
 
                 return (
                   <article
@@ -448,6 +642,60 @@ export default function EventParticipantsPanel({
                         </p>
                       )}
                     </div>
+
+                    {eventStatus === "closed" && checkedIn && (
+                      <div className="mt-4 rounded-lg border border-blue-100 bg-blue-50/50 p-4">
+                        <p className="text-xs font-semibold text-slate-500">
+                          CERTIFICATE
+                        </p>
+
+                        {participant.certificateNumber && (
+                          <p className="mt-2 text-xs text-slate-600">
+                            Certificate ID:{" "}
+                            {participant.certificateNumber}
+                          </p>
+                        )}
+
+                        {participant.certificateEmailSentAt && (
+                          <p className="mt-1 text-xs font-medium text-emerald-700">
+                            Emailed on:{" "}
+                            {formatRegistrationDate(
+                              participant.certificateEmailSentAt,
+                            )}
+                          </p>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleCertificateAction(participant)
+                          }
+                          disabled={certificateLoading}
+                          className="mt-3 rounded-lg bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-blue-700 disabled:opacity-50"
+                        >
+                          {certificateLoading
+                            ? "Generating PDF..."
+                            : participant.certificateEmailSentAt
+                              ? "Resend certificate"
+                              : participant.certificateNumber
+                                ? "Retry certificate email"
+                                : "Generate and email certificate"}
+                        </button>
+
+                        {certificateMessage?.text && (
+                          <p
+                            role="status"
+                            className={`mt-3 rounded-lg p-3 text-sm ${
+                              certificateMessage.isError
+                                ? "bg-red-50 text-red-700"
+                                : "bg-emerald-50 text-emerald-700"
+                            }`}
+                          >
+                            {certificateMessage.text}
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </article>
                 );
               })}

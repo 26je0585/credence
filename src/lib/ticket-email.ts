@@ -1,3 +1,4 @@
+
 import QRCode from "qrcode";
 
 type ParticipantTicketEmailInput = {
@@ -18,9 +19,17 @@ type ParticipantCheckInEmailInput = {
   checkedInAt: Date;
 };
 
-function isEmailServiceSuccessful(
-  responseText: string,
-): boolean {
+type ParticipantCertificateEmailInput = {
+  to: string;
+  attendeeName: string;
+  eventTitle: string;
+  eventStartsAt: Date;
+  venue: string | null;
+  certificateNumber: string;
+  pdfBase64: string;
+};
+
+function isEmailServiceSuccessful(responseText: string): boolean {
   try {
     const result: unknown = JSON.parse(responseText);
 
@@ -35,11 +44,17 @@ function isEmailServiceSuccessful(
   }
 }
 
+function getEmailConfiguration() {
+  return {
+    webhookUrl: process.env.CREDENCE_EMAIL_WEBHOOK_URL,
+    sharedSecret: process.env.CREDENCE_EMAIL_SHARED_SECRET,
+  };
+}
+
 export async function sendParticipantTicketEmail(
   input: ParticipantTicketEmailInput,
 ): Promise<boolean> {
-  const webhookUrl = process.env.CREDENCE_EMAIL_WEBHOOK_URL;
-  const sharedSecret = process.env.CREDENCE_EMAIL_SHARED_SECRET;
+  const { webhookUrl, sharedSecret } = getEmailConfiguration();
 
   if (!webhookUrl || !sharedSecret) {
     console.error("Participant ticket email configuration is missing.");
@@ -94,8 +109,7 @@ export async function sendParticipantTicketEmail(
 export async function sendParticipantCheckInEmail(
   input: ParticipantCheckInEmailInput,
 ): Promise<boolean> {
-  const webhookUrl = process.env.CREDENCE_EMAIL_WEBHOOK_URL;
-  const sharedSecret = process.env.CREDENCE_EMAIL_SHARED_SECRET;
+  const { webhookUrl, sharedSecret } = getEmailConfiguration();
 
   if (!webhookUrl || !sharedSecret) {
     console.error("Check-in email configuration is missing.");
@@ -135,20 +149,60 @@ export async function sendParticipantCheckInEmail(
 
     const responseText = await response.text();
 
-    const emailSent =
+    return (
       response.ok &&
-      isEmailServiceSuccessful(responseText);
-
-    if (!emailSent) {
-      console.error(
-        "Check-in confirmation email service reported a failure.",
-        response.status,
-      );
-    }
-
-    return emailSent;
+      isEmailServiceSuccessful(responseText)
+    );
   } catch (error) {
     console.error("Check-in confirmation email failed:", error);
+    return false;
+  }
+}
+
+export async function sendParticipantCertificateEmail(
+  input: ParticipantCertificateEmailInput,
+): Promise<boolean> {
+  const { webhookUrl, sharedSecret } = getEmailConfiguration();
+
+  if (!webhookUrl || !sharedSecret) {
+    console.error("Certificate email configuration is missing.");
+    return false;
+  }
+
+  try {
+    const eventDate = new Intl.DateTimeFormat("en-IN", {
+      dateStyle: "long",
+      timeZone: "Asia/Kolkata",
+    }).format(input.eventStartsAt);
+
+    const response = await fetch(webhookUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      redirect: "follow",
+      cache: "no-store",
+      body: JSON.stringify({
+        secret: sharedSecret,
+        emailType: "certificate_delivery",
+        to: input.to,
+        attendeeName: input.attendeeName,
+        eventTitle: input.eventTitle,
+        eventDate,
+        venue: input.venue ?? "To be announced",
+        certificateNumber: input.certificateNumber,
+        pdfBase64: input.pdfBase64,
+      }),
+    });
+
+    const responseText = await response.text();
+
+    return (
+      response.ok &&
+      isEmailServiceSuccessful(responseText)
+    );
+  } catch (error) {
+    console.error("Certificate email failed:", error);
     return false;
   }
 }

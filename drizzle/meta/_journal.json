@@ -64,6 +64,13 @@
       "when": 1797752381323,
       "tag": "0008_secure_ticket_credentials",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797852827939,
+      "tag": "0009_add_certificates",
+      "breakpoints": true
     }
   ]
 }
