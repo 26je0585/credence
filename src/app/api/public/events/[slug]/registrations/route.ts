@@ -7,6 +7,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { events, registrations } from "@/db/schema";
 import { sendParticipantTicketEmail } from "@/lib/ticket-email";
+import { isAccountEmailRoleConflict } from "@/lib/account-email";
 
 export const runtime = "nodejs";
 
@@ -133,7 +134,7 @@ export async function POST(
     // Generate a cryptographically secure 128-bit ticket.
     const ticketCode = randomBytes(16).toString("hex");
 
-    // Never store the original ticket string.
+    // Store only the SHA-256 hash of the ticket.
     const ticketCodeHash = createHash("sha256")
       .update(ticketCode)
       .digest("hex");
@@ -165,7 +166,7 @@ export async function POST(
       ticketCode,
     });
 
-    // The original credential is returned only to the participant.
+    // Return the original ticket only to the participant.
     return NextResponse.json(
       {
         message: "Registration successful.",
@@ -178,6 +179,16 @@ export async function POST(
       { status: 201 },
     );
   } catch (error) {
+    if (isAccountEmailRoleConflict(error)) {
+      return NextResponse.json(
+        {
+          error:
+            "This email is already used by an organizer or staff account. Please use a different email.",
+        },
+        { status: 409 },
+      );
+    }
+
     if (isUniqueViolation(error)) {
       return NextResponse.json(
         { error: "This email is already registered for this event." },

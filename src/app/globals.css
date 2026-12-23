@@ -1,8 +1,11 @@
+
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: light;
+
+  --background: #f8fafc;
+  --foreground: #0f172a;
 }
 
 @theme inline {
@@ -12,15 +15,86 @@
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  color-scheme: light;
+  min-height: 100%;
+  background: var(--background);
 }
 
 body {
+  min-height: 100%;
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+}
+
+/* =========================================
+   ALL FORM LABELS
+========================================= */
+
+label {
+  color: #94a3b8 !important;
+  font-weight: 300 !important;
+}
+
+/* =========================================
+   FORM HELPER TEXT
+   Example: Use at least 8 characters.
+========================================= */
+
+form p.text-xs.text-slate-500 {
+  color: #94a3b8 !important;
+  font-weight: 300 !important;
+}
+
+/* =========================================
+   ALL TEXT INPUTS, TEXTAREAS AND SELECTS
+========================================= */
+
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"]),
+textarea,
+select {
+  background-color: #ffffff !important;
+  color: #000000 !important;
+  -webkit-text-fill-color: #000000 !important;
+  caret-color: #2563eb !important;
+  color-scheme: light;
+}
+
+/* =========================================
+   PLACEHOLDER TEXT
+========================================= */
+
+input::placeholder,
+textarea::placeholder {
+  color: #cbd5e1 !important;
+  -webkit-text-fill-color: #cbd5e1 !important;
+  opacity: 1;
+}
+
+/* =========================================
+   CHROME / EDGE AUTOFILL
+========================================= */
+
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+textarea:-webkit-autofill,
+select:-webkit-autofill {
+  -webkit-text-fill-color: #000000 !important;
+  caret-color: #000000 !important;
+  box-shadow: 0 0 0 1000px #ffffff inset !important;
+}
+
+/* =========================================
+   DATE AND TIME INPUTS
+========================================= */
+
+input[type="date"],
+input[type="datetime-local"],
+input[type="time"],
+input[type="month"],
+input[type="week"] {
+  color-scheme: light;
 }

@@ -1,7 +1,9 @@
 import { redirect } from "next/navigation";
+
 import { getCurrentOrganizer } from "@/lib/auth";
 import LogoutButton from "./logout-button";
 import EventsDashboard from "./events-dashboard";
+import EventFeedbackOverview from "./event-feedback-overview";
 
 export default async function DashboardPage() {
   const organizer = await getCurrentOrganizer();
@@ -42,6 +44,8 @@ export default async function DashboardPage() {
         </section>
 
         <EventsDashboard />
+
+        <EventFeedbackOverview />
       </div>
     </main>
   );

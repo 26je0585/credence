@@ -10,6 +10,7 @@ import {
   type PDFFont,
 } from "pdf-lib";
 import { z } from "zod";
+import QRCode from "qrcode";
 
 import { db } from "@/db";
 import {
@@ -64,6 +65,7 @@ async function generateCertificatePdf(input: {
   venue: string | null;
   certificateNumber: string;
   issuedAt: Date;
+  verificationUrl: string;
 }) {
   const pdf = await PDFDocument.create();
 
@@ -215,6 +217,35 @@ async function generateCertificatePdf(input: {
     color: grey,
   });
 
+  // Embed a QR code that opens the public certificate verification page.
+  const verificationQr = await QRCode.toBuffer(input.verificationUrl, {
+    type: "png",
+    errorCorrectionLevel: "M",
+    width: 360,
+    margin: 1,
+    color: {
+      dark: "#172554",
+      light: "#FFFFFFFF",
+    },
+  });
+
+  const qrImage = await pdf.embedPng(verificationQr);
+
+  page.drawImage(qrImage, {
+    x: 700,
+    y: 430,
+    width: 100,
+    height: 100,
+  });
+
+  page.drawText("SCAN TO VERIFY", {
+    x: 700,
+    y: 415,
+    size: 7,
+    font: boldFont,
+    color: blue,
+  });
+
   return Buffer.from(await pdf.save());
 }
 
@@ -324,7 +355,7 @@ export async function POST(request: NextRequest) {
       .values({
         eventId: event.id,
         registrationId: participant.id,
-        certificateNumber: `CRD-${randomBytes(6)
+        certificateNumber: `CRD-${randomBytes(12)
           .toString("hex")
           .toUpperCase()}`,
       })
@@ -349,7 +380,17 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Generate the PDF.
+    // Use the configured public application URL when available. This avoids
+    // embedding a private/local server hostname in certificates issued online.
+    const appBaseUrl = (
+      process.env.CREDENCE_APP_URL || request.nextUrl.origin
+    ).replace(/\/+$/, "");
+
+    const verificationUrl = `${appBaseUrl}/verify/${encodeURIComponent(
+      certificate.certificateNumber,
+    )}`;
+
+    // Generate the PDF with its public verification QR code.
     const pdfBuffer = await generateCertificatePdf({
       attendeeName: participant.attendeeName,
       eventTitle: event.title,
@@ -357,6 +398,7 @@ export async function POST(request: NextRequest) {
       venue: event.venue,
       certificateNumber: certificate.certificateNumber,
       issuedAt: certificate.issuedAt,
+      verificationUrl,
     });
 
     // Send the PDF as an email attachment through Google Apps Script.
@@ -392,6 +434,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       message: "Certificate generated and emailed successfully.",
       certificateNumber: certificate.certificateNumber,
+      verificationUrl,
       emailSent: true,
     });
   } catch (error) {

@@ -4,6 +4,7 @@ import { hash } from "bcryptjs";
 import { z } from "zod";
 import { db } from "@/db";
 import { organizers } from "@/db/schema";
+import { isAccountEmailRoleConflict } from "@/lib/account-email";
 
 // Validate the registration data
 const registerSchema = z.object({
@@ -84,6 +85,16 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (error) {
+    if (isAccountEmailRoleConflict(error)) {
+      return NextResponse.json(
+        {
+          message:
+            "This email is already used by a participant or staff account. Please use a different email.",
+        },
+        { status: 409 },
+      );
+    }
+
     console.error("Registration error:", error);
 
     return NextResponse.json(

@@ -103,10 +103,6 @@ export default function EventStaffPanel({ eventId, eventStatus }: Props) {
 
         const data = await readResponse(response);
 
-        if (!signal?.aborted) {
-          setError("");
-        }
-
         if (!response.ok) {
           throw new Error(data.error || "Unable to load staff.");
         }
@@ -138,6 +134,51 @@ export default function EventStaffPanel({ eventId, eventStatus }: Props) {
 
     return () => controller.abort();
   }, [loadStaff]);
+
+  // Keep staff assignments and invitation statuses current while this
+  // organizer dashboard is open. Silent refreshes do not show a loading state.
+  useEffect(() => {
+    let inFlight = false;
+
+    const refresh = async () => {
+      if (document.visibilityState !== "visible" || inFlight) {
+        return;
+      }
+
+      inFlight = true;
+
+      try {
+        await loadStaff();
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    const interval = window.setInterval(() => {
+      void refresh();
+    }, 15000);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        void refresh();
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [loadStaff]);
+
+  // Successful staff actions disappear after a short time; errors remain.
+  useEffect(() => {
+    if (!notice) return;
+
+    const timeout = window.setTimeout(() => setNotice(""), 4500);
+    return () => window.clearTimeout(timeout);
+  }, [notice]);
 
   async function handleInvite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -390,12 +431,19 @@ export default function EventStaffPanel({ eventId, eventStatus }: Props) {
       )}
 
       {error && (
-        <p
+        <div
           role="alert"
-          className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+          className="mt-4 flex items-start justify-between gap-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
         >
-          {error}
-        </p>
+          <p>{error}</p>
+          <button
+            type="button"
+            onClick={() => setError("")}
+            className="shrink-0 font-semibold underline underline-offset-2"
+          >
+            Dismiss
+          </button>
+        </div>
       )}
 
       <div className="mt-6">

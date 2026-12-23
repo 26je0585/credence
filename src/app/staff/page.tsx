@@ -7,6 +7,7 @@ import { db } from "@/db";
 import { events, eventStaff } from "@/db/schema";
 import { getCurrentStaff } from "@/lib/staff-auth";
 import StaffLogoutButton from "./staff-logout-button";
+import StaffAutoRefresh from "./auto-refresh";
 
 export const dynamic = "force-dynamic";
 
@@ -46,6 +47,7 @@ export default async function StaffDashboardPage() {
 
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-8 text-slate-900 sm:px-6">
+      <StaffAutoRefresh />
       <div className="mx-auto max-w-4xl">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-6">
           <div>

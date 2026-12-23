@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import QrScanner from "@/app/dashboard/qr-scanner";
 
 type Props = {
@@ -42,6 +42,15 @@ export default function StaffCheckInPanel({
   const [notice, setNotice] = useState("");
 
   const requestLock = useRef(false);
+
+  // Keep success feedback visible briefly; verification errors stay until
+  // the staff member corrects the input or dismisses them.
+  useEffect(() => {
+    if (!notice) return;
+
+    const timeout = window.setTimeout(() => setNotice(""), 4500);
+    return () => window.clearTimeout(timeout);
+  }, [notice]);
 
   async function submitTicketCode(code: string) {
     const normalizedCode = code.trim();
@@ -311,12 +320,19 @@ export default function StaffCheckInPanel({
       )}
 
       {error && (
-        <p
+        <div
           role="alert"
-          className="mt-4 rounded-lg bg-red-50 p-4 text-sm text-red-700"
+          className="mt-4 flex items-start justify-between gap-3 rounded-lg bg-red-50 p-4 text-sm text-red-700"
         >
-          {error}
-        </p>
+          <p>{error}</p>
+          <button
+            type="button"
+            onClick={() => setError("")}
+            className="shrink-0 font-semibold underline underline-offset-2"
+          >
+            Dismiss
+          </button>
+        </div>
       )}
     </section>
   );

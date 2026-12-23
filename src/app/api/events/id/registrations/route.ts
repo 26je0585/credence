@@ -1,225 +1,20 @@
 
 import { NextRequest, NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
-import { randomBytes } from "node:crypto";
-import {
-  PDFDocument,
-  StandardFonts,
-  rgb,
-  type PDFPage,
-  type PDFFont,
-} from "pdf-lib";
+import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { db } from "@/db";
 import {
-  certificates,
   checkIns,
+  certificates,
   events,
   registrations,
 } from "@/db/schema";
 import { getCurrentOrganizer } from "@/lib/auth";
-import { sendParticipantCertificateEmail } from "@/lib/ticket-email";
 
-export const runtime = "nodejs";
-
-const certificateSchema = z.object({
-  eventId: z.string().uuid(),
-  registrationId: z.string().uuid(),
-});
-
-function drawCenteredText(
-  page: PDFPage,
-  text: string,
-  y: number,
-  font: PDFFont,
-  size: number,
-  color: ReturnType<typeof rgb>,
-  maxWidth = 740,
-) {
-  let fontSize = size;
-
-  while (
-    font.widthOfTextAtSize(text, fontSize) > maxWidth &&
-    fontSize > 14
-  ) {
-    fontSize -= 2;
-  }
-
-  const textWidth = font.widthOfTextAtSize(text, fontSize);
-
-  page.drawText(text, {
-    x: (842 - textWidth) / 2,
-    y,
-    size: fontSize,
-    font,
-    color,
-  });
-}
-
-async function generateCertificatePdf(input: {
-  attendeeName: string;
-  eventTitle: string;
-  eventStartsAt: Date;
-  venue: string | null;
-  certificateNumber: string;
-  issuedAt: Date;
-}) {
-  const pdf = await PDFDocument.create();
-
-  pdf.setTitle(`Certificate - ${input.attendeeName}`);
-  pdf.setSubject(`Certificate for ${input.eventTitle}`);
-
-  const page = pdf.addPage([842, 595]);
-
-  const normalFont = await pdf.embedFont(StandardFonts.Helvetica);
-  const boldFont = await pdf.embedFont(StandardFonts.HelveticaBold);
-
-  const navy = rgb(0.12, 0.17, 0.35);
-  const blue = rgb(0.20, 0.34, 0.72);
-  const grey = rgb(0.35, 0.38, 0.45);
-
-  page.drawRectangle({
-    x: 25,
-    y: 25,
-    width: 792,
-    height: 545,
-    color: rgb(1, 1, 1),
-    borderColor: navy,
-    borderWidth: 3,
-  });
-
-  page.drawRectangle({
-    x: 39,
-    y: 39,
-    width: 764,
-    height: 517,
-    borderColor: blue,
-    borderWidth: 1,
-  });
-
-  drawCenteredText(
-    page,
-    "CREDENCE",
-    505,
-    boldFont,
-    18,
-    blue,
-  );
-
-  drawCenteredText(
-    page,
-    "CERTIFICATE OF PARTICIPATION",
-    445,
-    boldFont,
-    31,
-    navy,
-  );
-
-  drawCenteredText(
-    page,
-    "This certificate is proudly presented to",
-    385,
-    normalFont,
-    17,
-    grey,
-  );
-
-  drawCenteredText(
-    page,
-    input.attendeeName,
-    325,
-    boldFont,
-    38,
-    blue,
-  );
-
-  drawCenteredText(
-    page,
-    "for successfully attending and participating in",
-    280,
-    normalFont,
-    16,
-    grey,
-  );
-
-  drawCenteredText(
-    page,
-    input.eventTitle,
-    235,
-    boldFont,
-    24,
-    navy,
-  );
-
-  const eventDate = new Intl.DateTimeFormat("en-IN", {
-    dateStyle: "long",
-    timeZone: "Asia/Kolkata",
-  }).format(input.eventStartsAt);
-
-  const issuedDate = new Intl.DateTimeFormat("en-IN", {
-    dateStyle: "long",
-    timeZone: "Asia/Kolkata",
-  }).format(input.issuedAt);
-
-  drawCenteredText(
-    page,
-    `Event date: ${eventDate}`,
-    180,
-    normalFont,
-    13,
-    grey,
-  );
-
-  drawCenteredText(
-    page,
-    `Venue: ${input.venue || "Not specified"}`,
-    157,
-    normalFont,
-    13,
-    grey,
-  );
-
-  page.drawLine({
-    start: { x: 290, y: 112 },
-    end: { x: 552, y: 112 },
-    thickness: 1,
-    color: navy,
-  });
-
-  drawCenteredText(
-    page,
-    "CREDENCE EVENT MANAGEMENT",
-    91,
-    boldFont,
-    12,
-    navy,
-  );
-
-  page.drawText(
-    `Certificate ID: ${input.certificateNumber}`,
-    {
-      x: 55,
-      y: 55,
-      size: 9,
-      font: normalFont,
-      color: grey,
-    },
-  );
-
-  page.drawText(`Issued: ${issuedDate}`, {
-    x: 650,
-    y: 55,
-    size: 9,
-    font: normalFont,
-    color: grey,
-  });
-
-  return Buffer.from(await pdf.save());
-}
-
-export async function POST(request: NextRequest) {
+export async function GET(request: NextRequest) {
   try {
+    // Verify organizer authentication.
     const organizer = await getCurrentOrganizer();
 
     if (!organizer) {
@@ -229,40 +24,27 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    let body: unknown;
+    // Validate event ID.
+    const id = request.nextUrl.searchParams.get("id");
 
-    try {
-      body = await request.json();
-    } catch {
+    const parsedId = z.string().uuid().safeParse(id);
+
+    if (!parsedId.success) {
       return NextResponse.json(
-        { error: "Invalid request." },
+        { error: "A valid event ID is required." },
         { status: 400 },
       );
     }
 
-    const parsed = certificateSchema.safeParse(body);
-
-    if (!parsed.success) {
-      return NextResponse.json(
-        { error: "Invalid certificate request." },
-        { status: 400 },
-      );
-    }
-
-    const { eventId, registrationId } = parsed.data;
-
+    // Confirm that the event belongs to this organizer.
     const [event] = await db
       .select({
         id: events.id,
-        title: events.title,
-        startsAt: events.startsAt,
-        venue: events.venue,
-        status: events.status,
       })
       .from(events)
       .where(
         and(
-          eq(events.id, eventId),
+          eq(events.id, parsedId.data),
           eq(events.organizerId, organizer.id),
         ),
       )
@@ -275,118 +57,52 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (event.status !== "closed") {
-      return NextResponse.json(
-        {
-          error:
-            "Certificates can only be issued after the event is closed.",
-        },
-        { status: 400 },
-      );
-    }
-
-    const [participant] = await db
+    // Fetch participants, check-in records and certificates.
+    const participants = await db
       .select({
         id: registrations.id,
         attendeeName: registrations.attendeeName,
         attendeeEmail: registrations.attendeeEmail,
+        participantType: registrations.participantType,
+        createdAt: registrations.createdAt,
+        ticketRevokedAt: registrations.ticketRevokedAt,
+
         checkedInAt: checkIns.checkedInAt,
+
+        certificateNumber: certificates.certificateNumber,
+        certificateIssuedAt: certificates.issuedAt,
+        certificateEmailSentAt: certificates.emailSentAt,
       })
       .from(registrations)
-      .innerJoin(
+      .leftJoin(
         checkIns,
         eq(checkIns.registrationId, registrations.id),
       )
-      .where(
-        and(
-          eq(registrations.id, registrationId),
-          eq(registrations.eventId, event.id),
-          eq(checkIns.eventId, event.id),
-        ),
+      .leftJoin(
+        certificates,
+        eq(certificates.registrationId, registrations.id),
       )
-      .limit(1);
-
-    if (!participant) {
-      return NextResponse.json(
-        {
-          error:
-            "This participant has not checked in and is not eligible for a certificate.",
-        },
-        { status: 400 },
-      );
-    }
-
-    // Create the certificate record only once.
-    await db
-      .insert(certificates)
-      .values({
-        eventId: event.id,
-        registrationId: participant.id,
-        certificateNumber: `CRD-${randomBytes(6)
-          .toString("hex")
-          .toUpperCase()}`,
-      })
-      .onConflictDoNothing();
-
-    // Reuse the existing certificate if one has already been generated.
-    const [certificate] = await db
-      .select()
-      .from(certificates)
-      .where(eq(certificates.registrationId, participant.id))
-      .limit(1);
-
-    if (!certificate) {
-      return NextResponse.json(
-        { error: "Unable to create the certificate record." },
-        { status: 500 },
-      );
-    }
-
-    const pdfBuffer = await generateCertificatePdf({
-      attendeeName: participant.attendeeName,
-      eventTitle: event.title,
-      eventStartsAt: event.startsAt,
-      venue: event.venue,
-      certificateNumber: certificate.certificateNumber,
-      issuedAt: certificate.issuedAt,
-    });
-
-    const emailSent = await sendParticipantCertificateEmail({
-      to: participant.attendeeEmail,
-      attendeeName: participant.attendeeName,
-      eventTitle: event.title,
-      eventStartsAt: event.startsAt,
-      venue: event.venue,
-      certificateNumber: certificate.certificateNumber,
-      pdfBase64: pdfBuffer.toString("base64"),
-    });
-
-    if (!emailSent) {
-      return NextResponse.json(
-        {
-          error:
-            "The certificate was generated, but its email could not be sent. Please retry the email.",
-          certificateNumber: certificate.certificateNumber,
-        },
-        { status: 502 },
-      );
-    }
-
-    await db
-      .update(certificates)
-      .set({ emailSentAt: new Date() })
-      .where(eq(certificates.id, certificate.id));
-
-    return NextResponse.json({
-      message: "Certificate generated and emailed successfully.",
-      certificateNumber: certificate.certificateNumber,
-      emailSent: true,
-    });
-  } catch (error) {
-    console.error("Certificate generation error:", error);
+      .where(eq(registrations.eventId, event.id))
+      .orderBy(desc(registrations.createdAt));
 
     return NextResponse.json(
-      { error: "Unable to generate the certificate." },
+      {
+        participants,
+      },
+      {
+        status: 200,
+        headers: {
+          "Cache-Control": "no-store",
+        },
+      },
+    );
+  } catch (error) {
+    console.error("Get participants error:", error);
+
+    return NextResponse.json(
+      {
+        error: "Unable to retrieve participants.",
+      },
       { status: 500 },
     );
   }

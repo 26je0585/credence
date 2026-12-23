@@ -1,7 +1,6 @@
-
 "use client";
 
-import { useEffect, useState, type SubmitEvent } from "react";
+import { useCallback, useEffect, useState, type SubmitEvent } from "react";
 import EventParticipantsPanel from "./event-participants-panel";
 
 type EventStatus = "draft" | "published" | "closed";
@@ -475,45 +474,87 @@ export default function EventsDashboard() {
       window.removeEventListener("keydown", handleKeyDown);
   }, [pendingConfirmation, busyEventAction]);
 
-  useEffect(() => {
-    let cancelled = false;
+  const loadEvents = useCallback(async (silent = false) => {
+    try {
+      const response = await fetch("/api/events", {
+        cache: "no-store",
+      });
 
-    async function loadEvents() {
-      try {
-        const response = await fetch("/api/events", {
-          cache: "no-store",
-        });
+      const data = (await response.json()) as ApiResponse;
 
-        const data = (await response.json()) as ApiResponse;
+      if (!response.ok) {
+        throw new Error(data.error || "Unable to load events.");
+      }
 
-        if (!response.ok) {
-          throw new Error(data.error || "Unable to load events.");
-        }
-
-        if (!cancelled) {
-          setEvents(data.events ?? []);
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setError(
-            err instanceof Error
-              ? err.message
-              : "Unable to load events."
-          );
-        }
-      } finally {
-        if (!cancelled) {
-          setLoadingEvents(false);
-        }
+      setEvents(data.events ?? []);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to load events."
+      );
+    } finally {
+      if (!silent) {
+        setLoadingEvents(false);
       }
     }
+  }, []);
 
-    void loadEvents();
+  // Refresh event cards in the background without reloading the page.
+  // Hidden tabs are paused to avoid unnecessary requests.
+  useEffect(() => {
+    let inFlight = false;
+
+    const refresh = async (silent = true, allowHidden = false) => {
+      if (
+        (!allowHidden && document.visibilityState !== "visible") ||
+        inFlight
+      ) {
+        return;
+      }
+
+      inFlight = true;
+
+      try {
+        await loadEvents(silent);
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    // Defer the initial request until after the effect has completed.
+    // This avoids React's set-state-in-effect lint rule while preserving
+    // the initial loading indicator.
+    const initialLoadTimeout = window.setTimeout(() => {
+      void refresh(false, true);
+    }, 0);
+
+    const interval = window.setInterval(() => {
+      void refresh(true);
+    }, 15000);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        void refresh(true);
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
-      cancelled = true;
+      window.clearTimeout(initialLoadTimeout);
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, []);
+  }, [loadEvents]);
+
+  // Success messages are temporary. Errors remain until dismissed or resolved.
+  useEffect(() => {
+    if (!notice) return;
+
+    const timeout = window.setTimeout(() => setNotice(""), 4500);
+    return () => window.clearTimeout(timeout);
+  }, [notice]);
 
   function updateCreateForm(
     field: keyof EventFormValues,
@@ -889,9 +930,16 @@ export default function EventsDashboard() {
       {error && (
         <div
           role="alert"
-          className="mb-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+          className="mb-6 flex items-start justify-between gap-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700"
         >
-          {error}
+          <p>{error}</p>
+          <button
+            type="button"
+            onClick={() => setError("")}
+            className="shrink-0 font-semibold underline underline-offset-2"
+          >
+            Dismiss
+          </button>
         </div>
       )}
 

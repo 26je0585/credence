@@ -1,4 +1,3 @@
-
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq, isNull } from "drizzle-orm";
 import { createHash } from "node:crypto";
@@ -8,9 +7,14 @@ import { z } from "zod";
 import { db } from "@/db";
 import {
   eventStaff,
+  events,
   staffAccounts,
   staffInvitations,
 } from "@/db/schema";
+import {
+  isAccountEmailRoleConflict,
+  isEventNotPublishedError,
+} from "@/lib/account-email";
 
 export const runtime = "nodejs";
 
@@ -135,6 +139,33 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // A closed event must never gain a new active staff assignment.
+    const [event] = await db
+      .select({ status: events.status })
+      .from(events)
+      .where(eq(events.id, invitation.eventId))
+      .limit(1);
+
+    if (!event || event.status !== "published") {
+      await db
+        .update(staffInvitations)
+        .set({ usedAt: new Date() })
+        .where(
+          and(
+            eq(staffInvitations.id, invitation.id),
+            isNull(staffInvitations.usedAt),
+          ),
+        );
+
+      return NextResponse.json(
+        {
+          error:
+            "This event is closed. The staff invitation can no longer be used.",
+        },
+        { status: 409 },
+      );
+    }
+
     const email = invitation.email.toLowerCase();
 
     // FIRST: Check whether this person already has a staff account.
@@ -202,7 +233,10 @@ export async function POST(request: NextRequest) {
       }
 
       return NextResponse.json(
-        { error: "Unable to create the staff account. Please try again." },
+        {
+          error:
+            "Unable to create the staff account. Please try again.",
+        },
         { status: 500 },
       );
     }
@@ -234,10 +268,33 @@ export async function POST(request: NextRequest) {
       outcome: "account_created",
     });
   } catch (error) {
+    if (isAccountEmailRoleConflict(error)) {
+      return NextResponse.json(
+        {
+          error:
+            "This email is already used by an organizer or participant account. A separate email is required for staff.",
+        },
+        { status: 409 },
+      );
+    }
+
+    if (isEventNotPublishedError(error)) {
+      return NextResponse.json(
+        {
+          error:
+            "This event has closed. The staff invitation can no longer be used.",
+        },
+        { status: 409 },
+      );
+    }
+
     console.error("Accept staff invitation error:", error);
 
     return NextResponse.json(
-      { error: "Unable to complete registration. Please try again." },
+      {
+        error:
+          "Unable to complete registration. Please try again.",
+      },
       { status: 500 },
     );
   }

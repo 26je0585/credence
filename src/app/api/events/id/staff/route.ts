@@ -21,6 +21,10 @@ import {
 } from "@/db/schema";
 import { getCurrentOrganizer } from "@/lib/auth";
 import { sendStaffEmail } from "@/lib/staff-email";
+import {
+  isAccountEmailRoleConflict,
+  isEventNotPublishedError,
+} from "@/lib/account-email";
 
 const eventIdSchema = z.string().uuid();
 
@@ -431,6 +435,23 @@ export async function POST(request: NextRequest) {
       { status: 201 },
     );
   } catch (error) {
+    if (isAccountEmailRoleConflict(error)) {
+      return NextResponse.json(
+        {
+          error:
+            "This email is already used by an organizer or participant account. Use a different email for staff.",
+        },
+        { status: 409 },
+      );
+    }
+
+    if (isEventNotPublishedError(error)) {
+      return NextResponse.json(
+        { error: "This event has closed. Staff can no longer be assigned." },
+        { status: 409 },
+      );
+    }
+
     console.error("Invite event staff error:", error);
 
     return NextResponse.json(
@@ -559,6 +580,13 @@ export async function PATCH(request: NextRequest) {
       staff: updatedAssignment,
     });
   } catch (error) {
+    if (isEventNotPublishedError(error)) {
+      return NextResponse.json(
+        { error: "This event has closed. Staff access cannot be reactivated." },
+        { status: 409 },
+      );
+    }
+
     console.error("Update event staff error:", error);
 
     return NextResponse.json(

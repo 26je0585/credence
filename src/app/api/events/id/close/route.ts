@@ -1,8 +1,8 @@
-
 import { NextRequest, NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, exists, isNull } from "drizzle-orm";
+
 import { db } from "@/db";
-import { events } from "@/db/schema";
+import { events, eventStaff, staffInvitations } from "@/db/schema";
 import { getCurrentOrganizer } from "@/lib/auth";
 
 export async function POST(request: NextRequest) {
@@ -12,7 +12,7 @@ export async function POST(request: NextRequest) {
     if (!organizer) {
       return NextResponse.json(
         { error: "Unauthorized" },
-        { status: 401 }
+        { status: 401 },
       );
     }
 
@@ -21,24 +21,78 @@ export async function POST(request: NextRequest) {
     if (!id) {
       return NextResponse.json(
         { error: "Event ID is required" },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
-    const [closedEvent] = await db
-      .update(events)
-      .set({
-        status: "closed",
-        updatedAt: new Date(),
-      })
+    // Neon HTTP supports db.batch(): all three statements run in one transaction.
+    // The staff and invitation updates only match after the event is closed.
+    const closedEventExistsForStaff = db
+      .select({ id: events.id })
+      .from(events)
       .where(
         and(
-          eq(events.id, id),
+          eq(events.id, eventStaff.eventId),
           eq(events.organizerId, organizer.id),
-          eq(events.status, "published")
+          eq(events.status, "closed"),
+        ),
+      );
+
+    const closedEventExistsForInvitations = db
+      .select({ id: events.id })
+      .from(events)
+      .where(
+        and(
+          eq(events.id, staffInvitations.eventId),
+          eq(events.organizerId, organizer.id),
+          eq(events.status, "closed"),
+        ),
+      );
+
+    const closedAt = new Date();
+
+    const [closedEvents] = await db.batch([
+      db
+        .update(events)
+        .set({
+          status: "closed",
+          updatedAt: closedAt,
+        })
+        .where(
+          and(
+            eq(events.id, id),
+            eq(events.organizerId, organizer.id),
+            eq(events.status, "published"),
+          ),
         )
-      )
-      .returning();
+        .returning(),
+
+      db
+        .update(eventStaff)
+        .set({ isActive: false })
+        .where(
+          and(
+            eq(eventStaff.eventId, id),
+            eq(eventStaff.isActive, true),
+            exists(closedEventExistsForStaff),
+          ),
+        )
+        .returning({ id: eventStaff.id }),
+
+      db
+        .update(staffInvitations)
+        .set({ usedAt: closedAt })
+        .where(
+          and(
+            eq(staffInvitations.eventId, id),
+            isNull(staffInvitations.usedAt),
+            exists(closedEventExistsForInvitations),
+          ),
+        )
+        .returning({ id: staffInvitations.id }),
+    ]);
+
+    const closedEvent = closedEvents[0];
 
     if (!closedEvent) {
       return NextResponse.json(
@@ -46,23 +100,24 @@ export async function POST(request: NextRequest) {
           error:
             "Event not found, or event is not currently published",
         },
-        { status: 404 }
+        { status: 404 },
       );
     }
 
     return NextResponse.json(
       {
-        message: "Event closed successfully",
+        message:
+          "Event closed successfully. Staff assignments were deactivated and pending invitations were invalidated for this event.",
         event: closedEvent,
       },
-      { status: 200 }
+      { status: 200 },
     );
   } catch (error) {
     console.error("Close event error:", error);
 
     return NextResponse.json(
       { error: "Failed to close event" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }

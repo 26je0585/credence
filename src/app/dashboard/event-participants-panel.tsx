@@ -1,4 +1,3 @@
-
 "use client";
 
 import EventStaffPanel from "./event-staff-panel";
@@ -105,8 +104,6 @@ export default function EventParticipantsPanel({
         setLoading(true);
       }
 
-      setError("");
-
       try {
         const response = await fetch(
           `/api/events/id/registrations?id=${encodeURIComponent(eventId)}`,
@@ -123,6 +120,7 @@ export default function EventParticipantsPanel({
 
         setParticipants(data.participants ?? []);
         setLastUpdatedAt(new Date());
+        setError("");
       } catch (err) {
         setError(
           err instanceof Error
@@ -138,20 +136,86 @@ export default function EventParticipantsPanel({
     [eventId],
   );
 
-  // Automatically refresh the open participant panel every 10 seconds.
+  // Refresh only while the participant panel is open. Background requests
+  // never replace the loading UI, so the list does not flicker.
   useEffect(() => {
     if (!isOpen) {
       return;
     }
 
-    const interval = window.setInterval(() => {
-      if (document.visibilityState === "visible") {
-        void loadParticipants(true);
-      }
-    }, 10000);
+    let inFlight = false;
 
-    return () => window.clearInterval(interval);
+    const refresh = async () => {
+      if (document.visibilityState !== "visible" || inFlight) {
+        return;
+      }
+
+      inFlight = true;
+
+      try {
+        await loadParticipants(true);
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    const interval = window.setInterval(() => {
+      void refresh();
+    }, 15000);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        void refresh();
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
   }, [isOpen, loadParticipants]);
+
+  // Copy confirmations are brief; errors remain visible.
+  useEffect(() => {
+    if (!copyMessage) return;
+
+    const timeout = window.setTimeout(() => setCopyMessage(""), 4500);
+    return () => window.clearTimeout(timeout);
+  }, [copyMessage]);
+
+  useEffect(() => {
+    const timeouts: number[] = [];
+
+    for (const [participantId, message] of Object.entries(ticketMessages)) {
+      if (message.text && !message.isError) {
+        const timeout = window.setTimeout(() => {
+          setTicketMessages((current) =>
+            current[participantId]?.text === message.text
+              ? { ...current, [participantId]: { text: "", isError: false } }
+              : current,
+          );
+        }, 4500);
+        timeouts.push(timeout);
+      }
+    }
+
+    for (const [participantId, message] of Object.entries(certificateMessages)) {
+      if (message.text && !message.isError) {
+        const timeout = window.setTimeout(() => {
+          setCertificateMessages((current) =>
+            current[participantId]?.text === message.text
+              ? { ...current, [participantId]: { text: "", isError: false } }
+              : current,
+          );
+        }, 4500);
+        timeouts.push(timeout);
+      }
+    }
+
+    return () => timeouts.forEach((timeout) => window.clearTimeout(timeout));
+  }, [ticketMessages, certificateMessages]);
 
   function handleToggleParticipants() {
     const nextState = !isOpen;
@@ -469,7 +533,7 @@ export default function EventParticipantsPanel({
                 <strong>{attendanceRate}%</strong>
 
                 <span className="ml-3 text-xs text-blue-600">
-                  Auto-refreshes every 10 seconds
+                  Auto-refreshes every 15 seconds
                   {lastUpdatedAt
                     ? ` · Updated ${lastUpdatedAt.toLocaleTimeString("en-IN")}`
                     : ""}
@@ -479,12 +543,19 @@ export default function EventParticipantsPanel({
           )}
 
           {error && (
-            <p
+            <div
               role="alert"
-              className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700"
+              className="mt-4 flex items-start justify-between gap-3 rounded-lg bg-red-50 p-3 text-sm text-red-700"
             >
-              {error}
-            </p>
+              <p>{error}</p>
+              <button
+                type="button"
+                onClick={() => setError("")}
+                className="shrink-0 font-semibold underline underline-offset-2"
+              >
+                Dismiss
+              </button>
+            </div>
           )}
 
           {loading && participants === null && (
@@ -630,16 +701,30 @@ export default function EventParticipantsPanel({
                       </p>
 
                       {ticketMessage?.text && (
-                        <p
-                          role="status"
-                          className={`mt-3 rounded-lg p-3 text-sm ${
+                        <div
+                          role={ticketMessage.isError ? "alert" : "status"}
+                          className={`mt-3 flex items-start justify-between gap-3 rounded-lg p-3 text-sm ${
                             ticketMessage.isError
                               ? "bg-red-50 text-red-700"
                               : "bg-emerald-50 text-emerald-700"
                           }`}
                         >
-                          {ticketMessage.text}
-                        </p>
+                          <p>{ticketMessage.text}</p>
+                          {ticketMessage.isError && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setTicketMessages((current) => ({
+                                  ...current,
+                                  [participant.id]: { text: "", isError: false },
+                                }))
+                              }
+                              className="shrink-0 font-semibold underline underline-offset-2"
+                            >
+                              Dismiss
+                            </button>
+                          )}
+                        </div>
                       )}
                     </div>
 
@@ -683,16 +768,30 @@ export default function EventParticipantsPanel({
                         </button>
 
                         {certificateMessage?.text && (
-                          <p
-                            role="status"
-                            className={`mt-3 rounded-lg p-3 text-sm ${
+                          <div
+                            role={certificateMessage.isError ? "alert" : "status"}
+                            className={`mt-3 flex items-start justify-between gap-3 rounded-lg p-3 text-sm ${
                               certificateMessage.isError
                                 ? "bg-red-50 text-red-700"
                                 : "bg-emerald-50 text-emerald-700"
                             }`}
                           >
-                            {certificateMessage.text}
-                          </p>
+                            <p>{certificateMessage.text}</p>
+                            {certificateMessage.isError && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setCertificateMessages((current) => ({
+                                    ...current,
+                                    [participant.id]: { text: "", isError: false },
+                                  }))
+                                }
+                                className="shrink-0 font-semibold underline underline-offset-2"
+                              >
+                                Dismiss
+                              </button>
+                            )}
+                          </div>
                         )}
                       </div>
                     )}

@@ -13,6 +13,9 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
+  const inputClassName =
+    "w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-900 caret-blue-600 placeholder:text-slate-400 outline-none [color-scheme:light] focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
+
   async function handleLogin(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
 
@@ -35,14 +38,18 @@ export default function LoginPage() {
       const data = await response.json();
 
       if (!response.ok) {
-        setError(data.message || "Login failed. Please try again.");
+        setError(
+          data.message || "Login failed. Please try again.",
+        );
         return;
       }
 
       router.push("/dashboard");
       router.refresh();
     } catch {
-      setError("Unable to connect to the server. Please try again.");
+      setError(
+        "Unable to connect to the server. Please try again.",
+      );
     } finally {
       setLoading(false);
     }
@@ -51,7 +58,6 @@ export default function LoginPage() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12">
       <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-lg">
-
         <Link
           href="/"
           className="text-xl font-bold tracking-tight text-slate-950"
@@ -68,7 +74,6 @@ export default function LoginPage() {
         </p>
 
         <form onSubmit={handleLogin} className="mt-8 space-y-5">
-
           <div>
             <label
               htmlFor="email"
@@ -86,7 +91,7 @@ export default function LoginPage() {
               maxLength={255}
               autoComplete="email"
               placeholder="you@example.com"
-              className="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+              className={inputClassName}
             />
           </div>
 
@@ -106,12 +111,15 @@ export default function LoginPage() {
               required
               autoComplete="current-password"
               placeholder="Enter your password"
-              className="w-full rounded-xl border border-slate-300 px-4 py-3 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+              className={inputClassName}
             />
           </div>
 
           {error && (
-            <p className="rounded-lg bg-red-50 p-3 text-sm text-red-600">
+            <p
+              role="alert"
+              className="rounded-lg bg-red-50 p-3 text-sm text-red-600"
+            >
               {error}
             </p>
           )}
@@ -123,11 +131,9 @@ export default function LoginPage() {
           >
             {loading ? "Signing in..." : "Sign in"}
           </button>
-
         </form>
 
         <p className="mt-6 text-center text-sm text-slate-600">
-          &apos;
           <Link
             href="/register"
             className="font-semibold text-blue-600 hover:text-blue-700"
@@ -142,7 +148,6 @@ export default function LoginPage() {
         >
           ← Back to homepage
         </Link>
-
       </div>
     </main>
   );

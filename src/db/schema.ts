@@ -1,4 +1,3 @@
-
 import {
   pgTable,
   pgEnum,
@@ -10,6 +9,8 @@ import {
   uniqueIndex,
   boolean,
   check,
+  integer,
+  jsonb,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
@@ -24,6 +25,37 @@ export const participantTypeEnum = pgEnum("participant_type", [
   "external",
 ]);
 
+export type FeedbackEvidence = {
+  feedbackNumber: number;
+  quote: string;
+};
+
+export type FeedbackInsight = {
+  title: string;
+  detail: string;
+  evidence: FeedbackEvidence[];
+};
+
+export type FeedbackTheme = FeedbackInsight & {
+  sentiment: "positive" | "mixed" | "negative";
+};
+
+export type FeedbackAction = {
+  priority: "high" | "medium" | "low";
+  action: string;
+  reason: string;
+  evidence: FeedbackEvidence[];
+};
+
+export type EventFeedbackReport = {
+  summary: string;
+  overallSentiment: "positive" | "mixed" | "negative";
+  themes: FeedbackTheme[];
+  strengths: FeedbackInsight[];
+  improvements: FeedbackInsight[];
+  actionItems: FeedbackAction[];
+};
+
 export const organizers = pgTable("organizers", {
   id: uuid("id").defaultRandom().primaryKey(),
   name: varchar("name", { length: 120 }).notNull(),
@@ -33,6 +65,25 @@ export const organizers = pgTable("organizers", {
     .defaultNow()
     .notNull(),
 });
+
+export const accountEmailRegistry = pgTable(
+  "account_email_registry",
+  {
+    email: varchar("email", { length: 255 }).primaryKey(),
+
+    accountType: varchar("account_type", { length: 20 }).notNull(),
+
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    check(
+      "account_email_registry_account_type_check",
+      sql`${table.accountType} IN ('organizer', 'staff', 'participant', 'conflict')`,
+    ),
+  ],
+);
 
 export const events = pgTable("events", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -220,6 +271,75 @@ export const certificates = pgTable(
     ),
 
     index("certificates_event_id_idx").on(table.eventId),
+  ],
+);
+
+// Feedback submitted by participants who checked in.
+export const eventFeedback = pgTable(
+  "event_feedback",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+
+    registrationId: uuid("registration_id")
+      .notNull()
+      .references(() => registrations.id, { onDelete: "cascade" }),
+
+    rating: integer("rating").notNull(),
+
+    comment: text("comment").notNull(),
+
+    aiAnalysisConsent: boolean("ai_analysis_consent")
+      .default(false)
+      .notNull(),
+
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("event_feedback_registration_id_unique").on(
+      table.registrationId,
+    ),
+
+    index("event_feedback_event_id_idx").on(table.eventId),
+
+    check(
+      "event_feedback_rating_range",
+      sql`${table.rating} >= 1 AND ${table.rating} <= 5`,
+    ),
+  ],
+);
+
+// The latest AI report for each event is saved for the organizer.
+export const eventFeedbackAnalyses = pgTable(
+  "event_feedback_analyses",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => events.id, { onDelete: "cascade" }),
+
+    responseCount: integer("response_count").notNull(),
+
+    model: varchar("model", { length: 100 }).notNull(),
+
+    report: jsonb("report")
+      .$type<EventFeedbackReport>()
+      .notNull(),
+
+    generatedAt: timestamp("generated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("event_feedback_analyses_event_id_unique").on(
+      table.eventId,
+    ),
   ],
 );
 
