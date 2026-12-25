@@ -117,14 +117,17 @@ export async function POST(request: NextRequest) {
       expiresAt,
     });
 
-    const response = NextResponse.json({
-      message: "Login successful",
-      organizer: {
-        id: organizer.id,
-        name: organizer.name,
-        email: organizer.email,
+    const response = NextResponse.json(
+      {
+        message: "Login successful",
+        organizer: {
+          id: organizer.id,
+          name: organizer.name,
+          email: organizer.email,
+        },
       },
-    });
+      { headers: { "Cache-Control": "no-store" } },
+    );
 
     // Tell the browser to store the session cookie.
     response.cookies.set({

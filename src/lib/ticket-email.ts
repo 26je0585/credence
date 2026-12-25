@@ -1,6 +1,8 @@
 
 import QRCode from "qrcode";
 
+const EMAIL_WEBHOOK_TIMEOUT_MS = 8_000;
+
 type ParticipantTicketEmailInput = {
   to: string;
   attendeeName: string;
@@ -82,6 +84,8 @@ export async function sendParticipantTicketEmail(
       },
       redirect: "follow",
       cache: "no-store",
+      // Bound the request so a stalled email provider cannot hold the API open.
+      signal: AbortSignal.timeout(EMAIL_WEBHOOK_TIMEOUT_MS),
       body: JSON.stringify({
         secret: sharedSecret,
         to: input.to,
@@ -135,6 +139,8 @@ export async function sendParticipantCheckInEmail(
       },
       redirect: "follow",
       cache: "no-store",
+      // Bound the request so a stalled email provider cannot hold the API open.
+      signal: AbortSignal.timeout(EMAIL_WEBHOOK_TIMEOUT_MS),
       body: JSON.stringify({
         secret: sharedSecret,
         emailType: "checkin_confirmation",
@@ -182,6 +188,8 @@ export async function sendParticipantCertificateEmail(
       },
       redirect: "follow",
       cache: "no-store",
+      // Bound the request so a stalled email provider cannot hold the API open.
+      signal: AbortSignal.timeout(EMAIL_WEBHOOK_TIMEOUT_MS),
       body: JSON.stringify({
         secret: sharedSecret,
         emailType: "certificate_delivery",

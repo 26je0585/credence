@@ -204,7 +204,11 @@ export async function POST(
           ticketCode,
         },
       },
-      { status: 201 },
+      {
+        status: 201,
+        // The response contains the participant's original ticket credential.
+        headers: { "Cache-Control": "no-store" },
+      },
     );
   } catch (error) {
     if (isEventNotPublishedError(error)) {

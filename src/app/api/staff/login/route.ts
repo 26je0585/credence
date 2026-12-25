@@ -110,14 +110,17 @@ export async function POST(request: NextRequest) {
       expiresAt,
     });
 
-    const response = NextResponse.json({
-      message: "Staff login successful.",
-      staff: {
-        id: staff.id,
-        name: staff.name,
-        email: staff.email,
+    const response = NextResponse.json(
+      {
+        message: "Staff login successful.",
+        staff: {
+          id: staff.id,
+          name: staff.name,
+          email: staff.email,
+        },
       },
-    });
+      { headers: { "Cache-Control": "no-store" } },
+    );
 
     response.cookies.set({
       name: STAFF_SESSION_COOKIE_NAME,

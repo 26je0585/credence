@@ -99,3 +99,14 @@ The test suite includes focused database-error handling tests and a Telugu/Devan
 ## Repository hygiene
 
 Do not commit `.env.local`, `.env.*`, access tokens, webhook secrets, database connection strings, `node_modules`, `.next` or build artifacts.
+## Final completion update
+
+The atomic staff invitation acceptance operation is implemented by migration
+`0014_atomic_staff_invitation_acceptance.sql`. Apply migrations with the direct
+Neon connection after reviewing the generated SQL and testing against a separate
+Neon branch or test database. Do not apply destructive changes to production
+while testing.
+
+GitHub Actions validates lint, TypeScript, the committed test suite and the
+production build. These checks do not replace testing email delivery, camera
+permissions, Neon concurrency, or the full event lifecycle in a browser.

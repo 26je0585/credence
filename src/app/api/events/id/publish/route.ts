@@ -4,6 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { events } from "@/db/schema";
 import { getCurrentOrganizer } from "@/lib/auth";
+import { z } from "zod";
 
 export async function POST(request: NextRequest) {
   try {
@@ -25,12 +26,20 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const parsedId = z.string().uuid().safeParse(id);
+    if (!parsedId.success) {
+      return NextResponse.json(
+        { error: "Invalid event ID" },
+        { status: 400 }
+      );
+    }
+
     const [event] = await db
       .select()
       .from(events)
       .where(
         and(
-          eq(events.id, id),
+          eq(events.id, parsedId.data),
           eq(events.organizerId, organizer.id)
         )
       )
@@ -46,6 +55,13 @@ export async function POST(request: NextRequest) {
     if (event.status !== "draft") {
       return NextResponse.json(
         { error: "Only draft events can be published" },
+        { status: 400 }
+      );
+    }
+
+    if (!event.venue || !event.venue.trim()) {
+      return NextResponse.json(
+        { error: "Venue is required before publishing this event." },
         { status: 400 }
       );
     }
@@ -101,7 +117,7 @@ export async function POST(request: NextRequest) {
       })
       .where(
         and(
-          eq(events.id, id),
+          eq(events.id, parsedId.data),
           eq(events.organizerId, organizer.id),
           eq(events.status, "draft")
         )

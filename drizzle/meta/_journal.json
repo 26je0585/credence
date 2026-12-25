@@ -1,104 +1,111 @@
 {
-  "version": "7",
-  "dialect": "postgresql",
-  "entries": [
-    {
-      "idx": 0,
-      "version": "7",
-      "when": 1796630297868,
-      "tag": "0000_large_stingray",
-      "breakpoints": true
-    },
-    {
-      "idx": 1,
-      "version": "7",
-      "when": 1796654451488,
-      "tag": "0001_groovy_dorian_gray",
-      "breakpoints": true
-    },
-    {
-      "idx": 2,
-      "version": "7",
-      "when": 1796903370128,
-      "tag": "0002_add_registration_deadline",
-      "breakpoints": true
-    },
-    {
-      "idx": 3,
-      "version": "7",
-      "when": 1797250240419,
-      "tag": "0003_unique_registration_per_event",
-      "breakpoints": true
-    },
-    {
-      "idx": 4,
-      "version": "7",
-      "when": 1797259095730,
-      "tag": "0004_require_event_dates",
-      "breakpoints": true
-    },
-    {
-      "idx": 5,
-      "version": "7",
-      "when": 1797511255715,
-      "tag": "0005_add_check_ins",
-      "breakpoints": true
-    },
-    {
-      "idx": 6,
-      "version": "7",
-      "when": 1797581650856,
-      "tag": "0006_add_event_staff",
-      "breakpoints": true
-    },
-    {
-      "idx": 7,
-      "version": "7",
-      "when": 1797585884829,
-      "tag": "0007_add_staff_invitations",
-      "breakpoints": true
-    },
-    {
-      "idx": 8,
-      "version": "7",
-      "when": 1797752381323,
-      "tag": "0008_secure_ticket_credentials",
-      "breakpoints": true
-    },
-    {
-      "idx": 9,
-      "version": "7",
-      "when": 1797852827939,
-      "tag": "0009_add_certificates",
-      "breakpoints": true
-    },
-    {
-      "idx": 10,
-      "version": "7",
-      "when": 1798028527355,
-      "tag": "0010_add_event_feedback",
-      "breakpoints": true
-    },
-    {
-      "idx": 11,
-      "version": "7",
-      "when": 1798062300000,
-      "tag": "0011_account_email_registry_and_event_staff_guards",
-      "breakpoints": true
-    },
-    {
-      "idx": 12,
-      "version": "7",
-      "when": 1798180239583,
-      "tag": "0012_credence_audit_fixes",
-      "breakpoints": true
-    },
-    {
-      "idx": 13,
-      "version": "7",
-      "when": 1798203384427,
-      "tag": "0013_email_and_event_race_guards",
-      "breakpoints": true
-    }
-  ]
+    "version":  "7",
+    "dialect":  "postgresql",
+    "entries":  [
+                    {
+                        "idx":  0,
+                        "version":  "7",
+                        "when":  1796630297868,
+                        "tag":  "0000_large_stingray",
+                        "breakpoints":  true
+                    },
+                    {
+                        "idx":  1,
+                        "version":  "7",
+                        "when":  1796654451488,
+                        "tag":  "0001_groovy_dorian_gray",
+                        "breakpoints":  true
+                    },
+                    {
+                        "idx":  2,
+                        "version":  "7",
+                        "when":  1796903370128,
+                        "tag":  "0002_add_registration_deadline",
+                        "breakpoints":  true
+                    },
+                    {
+                        "idx":  3,
+                        "version":  "7",
+                        "when":  1797250240419,
+                        "tag":  "0003_unique_registration_per_event",
+                        "breakpoints":  true
+                    },
+                    {
+                        "idx":  4,
+                        "version":  "7",
+                        "when":  1797259095730,
+                        "tag":  "0004_require_event_dates",
+                        "breakpoints":  true
+                    },
+                    {
+                        "idx":  5,
+                        "version":  "7",
+                        "when":  1797511255715,
+                        "tag":  "0005_add_check_ins",
+                        "breakpoints":  true
+                    },
+                    {
+                        "idx":  6,
+                        "version":  "7",
+                        "when":  1797581650856,
+                        "tag":  "0006_add_event_staff",
+                        "breakpoints":  true
+                    },
+                    {
+                        "idx":  7,
+                        "version":  "7",
+                        "when":  1797585884829,
+                        "tag":  "0007_add_staff_invitations",
+                        "breakpoints":  true
+                    },
+                    {
+                        "idx":  8,
+                        "version":  "7",
+                        "when":  1797752381323,
+                        "tag":  "0008_secure_ticket_credentials",
+                        "breakpoints":  true
+                    },
+                    {
+                        "idx":  9,
+                        "version":  "7",
+                        "when":  1797852827939,
+                        "tag":  "0009_add_certificates",
+                        "breakpoints":  true
+                    },
+                    {
+                        "idx":  10,
+                        "version":  "7",
+                        "when":  1798028527355,
+                        "tag":  "0010_add_event_feedback",
+                        "breakpoints":  true
+                    },
+                    {
+                        "idx":  11,
+                        "version":  "7",
+                        "when":  1798062300000,
+                        "tag":  "0011_account_email_registry_and_event_staff_guards",
+                        "breakpoints":  true
+                    },
+                    {
+                        "idx":  12,
+                        "version":  "7",
+                        "when":  1798180239583,
+                        "tag":  "0012_credence_audit_fixes",
+                        "breakpoints":  true
+                    },
+                    {
+                        "idx":  13,
+                        "version":  "7",
+                        "when":  1798203384427,
+                        "tag":  "0013_email_and_event_race_guards",
+                        "breakpoints":  true
+                    },
+                    {
+                        "idx":  14,
+                        "version":  "7",
+                        "when":  1798210210865,
+                        "tag":  "0014_atomic_staff_invitation_acceptance",
+                        "breakpoints":  true
+                    }
+                ]
 }

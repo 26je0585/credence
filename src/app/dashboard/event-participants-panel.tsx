@@ -17,6 +17,7 @@ type Participant = {
   certificateNumber: string | null;
   certificateIssuedAt: string | null;
   certificateEmailSentAt: string | null;
+  certificateRevokedAt: string | null;
 };
 
 type ApiResponse = {
@@ -361,6 +362,72 @@ export default function EventParticipantsPanel({
     }
   }
 
+  async function handleCertificateRevocation(
+    participant: Participant,
+  ) {
+    if (
+      !participant.certificateNumber ||
+      participant.certificateRevokedAt
+    ) {
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Revoke certificate ${participant.certificateNumber} for ${participant.attendeeName}? The public verification page will show it as revoked.`,
+    );
+
+    if (!confirmed) return;
+
+    setCertificateActionLoadingId(participant.id);
+    setCertificateMessages((current) => ({
+      ...current,
+      [participant.id]: { text: "", isError: false },
+    }));
+
+    try {
+      const response = await fetch("/api/events/id/certificates", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          eventId,
+          registrationId: participant.id,
+        }),
+      });
+
+      const data = (await response.json()) as ApiResponse;
+
+      if (!response.ok) {
+        throw new Error(
+          data.error || "Unable to revoke the certificate.",
+        );
+      }
+
+      setCertificateMessages((current) => ({
+        ...current,
+        [participant.id]: {
+          text: data.message || "Certificate revoked successfully.",
+          isError: false,
+        },
+      }));
+
+      await loadParticipants(true);
+    } catch (err) {
+      setCertificateMessages((current) => ({
+        ...current,
+        [participant.id]: {
+          text:
+            err instanceof Error
+              ? err.message
+              : "Unable to revoke the certificate.",
+          isError: true,
+        },
+      }));
+    } finally {
+      setCertificateActionLoadingId(null);
+    }
+  }
   if (eventStatus === "draft") {
     return null;
   }
@@ -750,22 +817,52 @@ export default function EventParticipantsPanel({
                           </p>
                         )}
 
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void handleCertificateAction(participant)
-                          }
-                          disabled={certificateLoading}
-                          className="mt-3 rounded-lg bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-blue-700 disabled:opacity-50"
-                        >
-                          {certificateLoading
-                            ? "Generating PDF..."
-                            : participant.certificateEmailSentAt
-                              ? "Resend certificate"
-                              : participant.certificateNumber
-                                ? "Retry certificate email"
-                                : "Generate and email certificate"}
-                        </button>
+                        {participant.certificateRevokedAt && (
+                          <p className="mt-2 rounded-lg bg-red-50 p-3 text-xs font-semibold text-red-700">
+                            Revoked on:{" "}
+                            {formatRegistrationDate(
+                              participant.certificateRevokedAt,
+                            )}. This certificate is no longer valid.
+                          </p>
+                        )}
+
+                        {!participant.certificateRevokedAt ? (
+                          <div className="mt-3 flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleCertificateAction(participant)
+                              }
+                              disabled={certificateLoading}
+                              className="rounded-lg bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-blue-700 disabled:opacity-50"
+                            >
+                              {certificateLoading
+                                ? "Generating PDF..."
+                                : participant.certificateEmailSentAt
+                                  ? "Resend certificate"
+                                  : participant.certificateNumber
+                                    ? "Retry certificate email"
+                                    : "Generate and email certificate"}
+                            </button>
+
+                            {participant.certificateNumber && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleCertificateRevocation(participant)
+                                }
+                                disabled={certificateLoading}
+                                className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-semibold text-red-700 transition hover:bg-red-100 disabled:opacity-50"
+                              >
+                                Revoke certificate
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <p className="mt-3 text-xs font-semibold text-red-700">
+                            Certificate actions are disabled after revocation.
+                          </p>
+                        )}
 
                         {certificateMessage?.text && (
                           <div

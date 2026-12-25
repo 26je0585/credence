@@ -4,6 +4,7 @@ import { and, eq, exists, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { events, eventStaff, staffInvitations } from "@/db/schema";
 import { getCurrentOrganizer } from "@/lib/auth";
+import { z } from "zod";
 
 export async function POST(request: NextRequest) {
   try {
@@ -21,6 +22,14 @@ export async function POST(request: NextRequest) {
     if (!id) {
       return NextResponse.json(
         { error: "Event ID is required" },
+        { status: 400 },
+      );
+    }
+
+    const parsedId = z.string().uuid().safeParse(id);
+    if (!parsedId.success) {
+      return NextResponse.json(
+        { error: "Invalid event ID" },
         { status: 400 },
       );
     }
@@ -60,7 +69,7 @@ export async function POST(request: NextRequest) {
         })
         .where(
           and(
-            eq(events.id, id),
+            eq(events.id, parsedId.data),
             eq(events.organizerId, organizer.id),
             eq(events.status, "published"),
           ),
@@ -72,7 +81,7 @@ export async function POST(request: NextRequest) {
         .set({ isActive: false })
         .where(
           and(
-            eq(eventStaff.eventId, id),
+            eq(eventStaff.eventId, parsedId.data),
             eq(eventStaff.isActive, true),
             exists(closedEventExistsForStaff),
           ),
@@ -84,7 +93,7 @@ export async function POST(request: NextRequest) {
         .set({ usedAt: closedAt })
         .where(
           and(
-            eq(staffInvitations.eventId, id),
+            eq(staffInvitations.eventId, parsedId.data),
             isNull(staffInvitations.usedAt),
             exists(closedEventExistsForInvitations),
           ),

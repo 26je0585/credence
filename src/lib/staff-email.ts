@@ -1,4 +1,6 @@
 
+const EMAIL_WEBHOOK_TIMEOUT_MS = 8_000;
+
 type StaffEmailPayload = {
   action: "staff_invitation" | "staff_assignment";
   to: string;
@@ -26,6 +28,8 @@ export async function sendStaffEmail(payload: StaffEmailPayload) {
       },
       redirect: "follow",
       cache: "no-store",
+      // Return control to the API route if Apps Script or Gmail stalls.
+      signal: AbortSignal.timeout(EMAIL_WEBHOOK_TIMEOUT_MS),
       body: JSON.stringify({
         ...payload,
         secret: sharedSecret,

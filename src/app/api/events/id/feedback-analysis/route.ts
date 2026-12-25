@@ -20,6 +20,7 @@ import {
   type FeedbackTheme,
 } from "@/db/schema";
 import { getCurrentOrganizer } from "@/lib/auth";
+import { consumeRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -536,6 +537,18 @@ export async function POST(request: NextRequest) {
         { error: "Feedback can only be analyzed after event closure." },
         { status: 400 },
       );
+    }
+
+    const analysisLimit = await consumeRateLimit(
+      request,
+      "ai-feedback-analysis",
+      `${organizer.id}:${event.id}`,
+      3,
+      60 * 60 * 1000,
+    );
+
+    if (!analysisLimit.allowed) {
+      return rateLimitResponse(analysisLimit.retryAfterSeconds);
     }
 
     const [feedbackStats] = await db
