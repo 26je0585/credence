@@ -10,9 +10,9 @@ import { randomBytes } from "node:crypto";
 const createEventSchema = z.object({
   title: z.string().trim().min(3).max(180),
   description: z.string().trim().max(5000).optional(),
-  venue: z.string().trim().max(255).optional(),
+  venue: z.string().trim().min(1).max(255),
 
-  // All three date fields are now compulsory.
+  // All three date fields are compulsory.
   startsAt: z.string().datetime({ offset: true }),
   endsAt: z.string().datetime({ offset: true }),
   registrationDeadline: z.string().datetime({ offset: true }),
@@ -45,7 +45,8 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) {
       return NextResponse.json(
         {
-          error: "Invalid event details. All date and time fields are required.",
+          error:
+            "Invalid event details. Title, venue, and all date and time fields are required.",
           details: parsed.error.flatten(),
         },
         { status: 400 }
@@ -96,7 +97,7 @@ export async function POST(request: NextRequest) {
         title: data.title,
         slug: makeSlug(data.title),
         description: data.description || null,
-        venue: data.venue || null,
+        venue: data.venue,
         startsAt,
         endsAt,
         registrationDeadline,

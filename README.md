@@ -1,3 +1,4 @@
+
 # Credence — Event Check-In & Certificate Verification Platform
 
 Credence manages an event from registration through check-in, feedback and certificate verification.
@@ -24,7 +25,7 @@ Credence manages an event from registration through check-in, feedback and certi
 
 ## Requirements
 
-- Node.js 22 or newer (Node.js 24 is recommended).
+- Node.js 22.6 or newer (Node.js 24 is recommended).
 - npm.
 - A Neon PostgreSQL database.
 

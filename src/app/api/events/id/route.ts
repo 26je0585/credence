@@ -9,7 +9,7 @@ import { getCurrentOrganizer } from "@/lib/auth";
 const updateEventSchema = z.object({
   title: z.string().trim().min(3).max(180).optional(),
   description: z.string().trim().max(5000).nullable().optional(),
-  venue: z.string().trim().max(255).nullable().optional(),
+  venue: z.string().trim().min(1).max(255).optional(),
   startsAt: z.string().datetime({ offset: true }).nullable().optional(),
   endsAt: z.string().datetime({ offset: true }).nullable().optional(),
   registrationDeadline: z
@@ -153,6 +153,20 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
+    // Venue is mandatory, even when this update does not change it.
+    // An older draft without a venue can be repaired by supplying one.
+    const venue = data.venue ?? existingEvent.venue;
+
+    if (!venue || !venue.trim()) {
+      return NextResponse.json(
+        {
+          error:
+            "Venue is required. Please provide a venue before saving the event.",
+        },
+        { status: 400 }
+      );
+    }
+
     const startsAt =
       data.startsAt !== undefined
         ? data.startsAt
@@ -219,6 +233,7 @@ export async function PATCH(request: NextRequest) {
       .update(events)
       .set({
         ...data,
+        venue,
         startsAt,
         endsAt,
         registrationDeadline,
