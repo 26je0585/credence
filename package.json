@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "node --experimental-strip-types --test tests/account-email.test.ts tests/certificate-fonts.test.ts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",
@@ -15,12 +16,11 @@
     "bcryptjs": "^3.0.3",
     "dotenv": "^18.0.10",
     "drizzle-orm": "^0.45.4",
+    "happypdf": "^0.1.0",
     "next": "16.5.0",
-    "pdf-lib": "^1.17.1",
     "qrcode": "^1.5.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "resend": "^6.45.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

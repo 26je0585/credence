@@ -18,6 +18,7 @@ import {
 } from "@/db/schema";
 import { getCurrentStaff } from "@/lib/staff-auth";
 import { sendParticipantCheckInEmail } from "@/lib/ticket-email";
+import { isEventNotPublishedError } from "@/lib/account-email";
 
 export const runtime = "nodejs";
 
@@ -203,6 +204,13 @@ export async function POST(request: NextRequest) {
       { status: 200 },
     );
   } catch (error) {
+    if (isEventNotPublishedError(error)) {
+      return NextResponse.json(
+        { error: "This event has closed. Check-in is no longer available." },
+        { status: 409 },
+      );
+    }
+
     console.error("Ticket confirmation error:", error);
 
     return NextResponse.json(

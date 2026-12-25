@@ -272,7 +272,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           error:
-            "This email is already used by an organizer or participant account. A separate email is required for staff.",
+            "This email is already reserved for an organizer account. A separate email is required for staff.",
         },
         { status: 409 },
       );

@@ -1,4 +1,3 @@
-
 import { NextRequest, NextResponse } from "next/server";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
@@ -14,7 +13,6 @@ import { getCurrentOrganizer } from "@/lib/auth";
 
 export async function GET(request: NextRequest) {
   try {
-    // Verify organizer authentication.
     const organizer = await getCurrentOrganizer();
 
     if (!organizer) {
@@ -24,9 +22,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Validate event ID.
     const id = request.nextUrl.searchParams.get("id");
-
     const parsedId = z.string().uuid().safeParse(id);
 
     if (!parsedId.success) {
@@ -36,7 +32,6 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Confirm that the event belongs to this organizer.
     const [event] = await db
       .select({
         id: events.id,
@@ -57,7 +52,6 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Fetch participants, check-in records and certificates.
     const participants = await db
       .select({
         id: registrations.id,
@@ -72,6 +66,7 @@ export async function GET(request: NextRequest) {
         certificateNumber: certificates.certificateNumber,
         certificateIssuedAt: certificates.issuedAt,
         certificateEmailSentAt: certificates.emailSentAt,
+        certificateRevokedAt: certificates.revokedAt,
       })
       .from(registrations)
       .leftJoin(
@@ -80,15 +75,16 @@ export async function GET(request: NextRequest) {
       )
       .leftJoin(
         certificates,
-        eq(certificates.registrationId, registrations.id),
+        and(
+          eq(certificates.registrationId, registrations.id),
+          eq(certificates.eventId, registrations.eventId),
+        ),
       )
       .where(eq(registrations.eventId, event.id))
       .orderBy(desc(registrations.createdAt));
 
     return NextResponse.json(
-      {
-        participants,
-      },
+      { participants },
       {
         status: 200,
         headers: {
@@ -100,9 +96,7 @@ export async function GET(request: NextRequest) {
     console.error("Get participants error:", error);
 
     return NextResponse.json(
-      {
-        error: "Unable to retrieve participants.",
-      },
+      { error: "Unable to retrieve participants." },
       { status: 500 },
     );
   }

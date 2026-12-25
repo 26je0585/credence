@@ -1,36 +1,100 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Credence — Event Check-In & Certificate Verification Platform
 
-## Getting Started
+Credence manages an event from registration through check-in, feedback and certificate verification.
 
-First, run the development server:
+## Main features
+
+- Organizer accounts and event management (draft, published and closed events).
+- Public participant registration with unique event tickets and QR codes.
+- Invited staff accounts with access limited to assigned events.
+- Ticket preview and confirmation check-in with duplicate prevention.
+- Event-specific staff deactivation when an event closes.
+- Post-event feedback, optional AI analysis consent and evidence-backed summaries.
+- PDF participation certificates with public QR verification and revocation status.
+- Background dashboard refresh without full-page reloads.
+
+## Technology
+
+- Next.js App Router, React and TypeScript.
+- Neon PostgreSQL with Drizzle ORM.
+- QR generation and scanning with `qrcode` and ZXing.
+- HappyPDF for PDF generation and embedded Unicode fonts.
+- Gmail through a Google Apps Script web app for application email.
+- OpenAI Responses API for opt-in feedback analysis.
+
+## Requirements
+
+- Node.js 22 or newer (Node.js 24 is recommended).
+- npm.
+- A Neon PostgreSQL database.
+
+## Local setup
+
+1. Install dependencies:
+
+   ```bash
+   npm install
+   ```
+
+2. Create `.env.local` in the project root. Do not commit this file. Configure these variables:
+
+   ```text
+   DATABASE_URL=your_neon_pooled_connection_string
+   DATABASE_URL_UNPOOLED=your_neon_direct_connection_string
+   CREDENCE_APP_URL=http://localhost:3000
+   CREDENCE_EMAIL_WEBHOOK_URL=your_google_apps_script_web_app_url
+   CREDENCE_EMAIL_SHARED_SECRET=your_private_shared_secret
+   OPENAI_API_KEY=your_openai_api_key
+   OPENAI_FEEDBACK_MODEL=gpt-6-luna
+   ```
+
+   `OPENAI_API_KEY` is required only when generating AI feedback insights. Keep all secret values private and out of source archives.
+
+3. Apply database migrations using the direct Neon connection configured as `DATABASE_URL_UNPOOLED`:
+
+   ```bash
+   npx drizzle-kit migrate
+   ```
+
+4. Start the development server:
+
+   ```bash
+   npm run dev
+   ```
+
+5. Open `http://localhost:3000`.
+
+## Email service setup
+
+The application sends email requests to a Google Apps Script web app. The script source is in `google-apps-script/Code.gs`.
+
+1. Create a Google Apps Script project and paste the contents of `Code.gs` into its editor.
+2. In **Project Settings → Script Properties**, add `CREDENCE_SHARED_SECRET` with the same value as `CREDENCE_EMAIL_SHARED_SECRET` in `.env.local`.
+3. Deploy the script as a web app, configure it to execute as the script owner, and grant access according to your deployment policy.
+4. Put the deployed web-app URL in `CREDENCE_EMAIL_WEBHOOK_URL`.
+5. Test a ticket email, check-in confirmation, staff invitation and certificate email before using the app for a live event.
+
+Never place the shared secret in client-side code or return it in API responses.
+
+## Validation commands
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm run lint
+npx tsc --noEmit
+npm test
+npm run build
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+The test suite includes focused database-error handling tests and a Telugu/Devanagari PDF font smoke test. It does not replace end-to-end testing against a separate test database.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Important operational notes
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- Event closure deactivates assignments only for that event; it does not globally delete staff accounts or alter their assignments for other events.
+- Participant registration emails are not treated as verified account identities. A participant can use the same email for event registration without reserving an organizer/staff account role.
+- Written feedback can be submitted without AI consent. Only comments with explicit consent are sent for AI analysis.
+- Telugu and Devanagari certificate fonts are stored in `public/fonts` and embedded in generated PDFs.
+- Use a separate test database when validating migrations or destructive event workflows.
 
-## Learn More
+## Repository hygiene
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Do not commit `.env.local`, `.env.*`, access tokens, webhook secrets, database connection strings, `node_modules`, `.next` or build artifacts.

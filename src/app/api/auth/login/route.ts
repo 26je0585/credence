@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 
 import { db } from "@/db";
 import { organizers, sessions } from "@/db/schema";
+import { clearRateLimit, consumeRateLimit } from "@/lib/rate-limit";
 import {
   SESSION_COOKIE_NAME,
   SESSION_DURATION_SECONDS,
@@ -44,6 +45,30 @@ export async function POST(request: NextRequest) {
   const normalizedEmail = email.toLowerCase();
 
   try {
+    const rateLimit = await consumeRateLimit(
+      request,
+      "organizer-login",
+      normalizedEmail,
+      5,
+      15 * 60 * 1000,
+    );
+
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        {
+          message: "Too many sign-in attempts. Please try again later.",
+          retryAfterSeconds: rateLimit.retryAfterSeconds,
+        },
+        {
+          status: 429,
+          headers: {
+            "Retry-After": String(rateLimit.retryAfterSeconds),
+            "Cache-Control": "no-store",
+          },
+        },
+      );
+    }
+
     const result = await db
       .select()
       .from(organizers)
@@ -70,6 +95,8 @@ export async function POST(request: NextRequest) {
         { status: 401 }
       );
     }
+
+    await clearRateLimit(request, "organizer-login", normalizedEmail);
 
     // Generate a new random session token.
     const sessionToken = randomBytes(32).toString("hex");

@@ -30,17 +30,16 @@ export default async function CertificateVerificationPage({
   const { certificateNumber } = await params;
   const normalizedNumber = certificateNumber.trim().toUpperCase();
 
-  // Existing certificates use 12 hexadecimal characters; newly issued
-  // certificates use 24. This check also rejects malformed lookup values.
-  const hasValidFormat = /^CRD-[A-F0-9]{12}(?:[A-F0-9]{12})?$/.test(
-    normalizedNumber,
-  );
+  const hasValidFormat =
+    /^CRD-[A-F0-9]{24}$/.test(normalizedNumber) ||
+    /^CRD-[A-F0-9]{12}$/.test(normalizedNumber);
 
   const [certificate] = hasValidFormat
     ? await db
         .select({
           certificateNumber: certificates.certificateNumber,
           issuedAt: certificates.issuedAt,
+          revokedAt: certificates.revokedAt,
           attendeeName: registrations.attendeeName,
           eventTitle: events.title,
           eventStartsAt: events.startsAt,
@@ -66,12 +65,18 @@ export default async function CertificateVerificationPage({
             eq(checkIns.eventId, events.id),
           ),
         )
-        .where(eq(certificates.certificateNumber, normalizedNumber))
+        .where(
+          eq(certificates.certificateNumber, normalizedNumber),
+        )
         .limit(1)
     : [];
 
+  const isRevoked = Boolean(certificate?.revokedAt);
+
   const isVerified = Boolean(
-    certificate && certificate.eventStatus === "closed",
+    certificate &&
+      certificate.eventStatus === "closed" &&
+      !certificate.revokedAt,
   );
 
   return (
@@ -108,6 +113,7 @@ export default async function CertificateVerificationPage({
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                 Awarded to
               </p>
+
               <h2 className="mt-2 break-words text-2xl font-bold text-slate-950">
                 {certificate.attendeeName}
               </h2>
@@ -160,15 +166,32 @@ export default async function CertificateVerificationPage({
               </div>
             </div>
           </>
+        ) : isRevoked && certificate ? (
+          <div className="mt-5 rounded-2xl border border-red-300 bg-red-50 p-5">
+            <h1 className="text-xl font-bold text-red-950">
+              Certificate revoked
+            </h1>
+
+            <p className="mt-2 text-sm leading-6 text-red-800">
+              This certificate was previously issued but has since been
+              revoked by the event organizer. It is no longer valid.
+            </p>
+
+            <p className="mt-4 break-all font-mono text-sm text-red-900">
+              {certificate.certificateNumber}
+            </p>
+          </div>
         ) : (
           <div className="mt-5 rounded-2xl border border-red-200 bg-red-50 p-5">
             <h1 className="text-xl font-bold text-red-950">
               Certificate not verified
             </h1>
+
             <p className="mt-2 text-sm leading-6 text-red-800">
               We could not find a matching certificate record. Check the
               certificate ID or contact the event organizer.
             </p>
+
             <p className="mt-4 break-all font-mono text-sm text-red-900">
               {normalizedNumber || "No certificate ID provided"}
             </p>
@@ -176,9 +199,9 @@ export default async function CertificateVerificationPage({
         )}
 
         <p className="mt-7 text-center text-xs leading-5 text-slate-500">
-          This page checks the certificate against Credence&apos;s stored event,
-          attendance and certificate records. No participant email address is
-          displayed.
+          This page checks the certificate against Credence&apos;s stored
+          event, attendance and certificate records. No participant email
+          address is displayed.
         </p>
 
         <div className="mt-7 text-center">

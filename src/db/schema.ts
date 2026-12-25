@@ -49,6 +49,7 @@ export type FeedbackAction = {
 
 export type EventFeedbackReport = {
   summary: string;
+  summaryEvidence: FeedbackEvidence[];
   overallSentiment: "positive" | "mixed" | "negative";
   themes: FeedbackTheme[];
   strengths: FeedbackInsight[];
@@ -70,9 +71,7 @@ export const accountEmailRegistry = pgTable(
   "account_email_registry",
   {
     email: varchar("email", { length: 255 }).primaryKey(),
-
     accountType: varchar("account_type", { length: 20 }).notNull(),
-
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -258,6 +257,10 @@ export const certificates = pgTable(
       .notNull(),
 
     emailSentAt: timestamp("email_sent_at", {
+      withTimezone: true,
+    }),
+
+    revokedAt: timestamp("revoked_at", {
       withTimezone: true,
     }),
   },
@@ -500,5 +503,29 @@ export const ticketScanAttempts = pgTable(
       table.eventId,
       table.attemptedAt,
     ),
+  ],
+);
+
+// Database-backed rate limiting. The key is a SHA-256 hash,
+// so raw email addresses and IP addresses are not stored here.
+export const authRateLimits = pgTable(
+  "auth_rate_limits",
+  {
+    key: varchar("key", { length: 64 }).primaryKey(),
+
+    attempts: integer("attempts").default(0).notNull(),
+
+    windowStartedAt: timestamp("window_started_at", {
+      withTimezone: true,
+    })
+      .defaultNow()
+      .notNull(),
+
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("auth_rate_limits_updated_at_idx").on(table.updatedAt),
   ],
 );

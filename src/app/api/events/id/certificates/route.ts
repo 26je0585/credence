@@ -1,14 +1,15 @@
-
 import { NextRequest, NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import {
   PDFDocument,
   StandardFonts,
   rgb,
   type PDFPage,
   type PDFFont,
-} from "pdf-lib";
+} from "happypdf";
 import { z } from "zod";
 import QRCode from "qrcode";
 
@@ -29,33 +30,171 @@ const certificateSchema = z.object({
   registrationId: z.string().uuid(),
 });
 
+type Script = "latin" | "telugu" | "devanagari";
+
+type TextRun = {
+  text: string;
+  script: Script;
+};
+
+type CertificateFonts = {
+  latin: PDFFont;
+  telugu: PDFFont;
+  devanagari: PDFFont;
+};
+
+class UnsupportedCertificateScriptError extends Error {
+  constructor() {
+    super(
+      "Certificate text currently supports English, Telugu and Hindi. Please check the name, event title and venue.",
+    );
+    this.name = "UnsupportedCertificateScriptError";
+  }
+}
+
+function splitTextIntoScriptRuns(text: string): TextRun[] {
+  const runs: TextRun[] = [];
+
+  for (const character of Array.from(text)) {
+    const codePoint = character.codePointAt(0)!;
+
+    let script: Script;
+
+    if (
+      (codePoint >= 0x0c00 && codePoint <= 0x0c7f)
+    ) {
+      script = "telugu";
+    } else if (
+      (codePoint >= 0x0900 && codePoint <= 0x097f) ||
+      (codePoint >= 0xa8e0 && codePoint <= 0xa8ff)
+    ) {
+      script = "devanagari";
+    } else if (codePoint <= 0x00ff) {
+      script = "latin";
+    } else {
+      throw new UnsupportedCertificateScriptError();
+    }
+
+    const previous = runs[runs.length - 1];
+
+    if (previous && previous.script === script) {
+      previous.text += character;
+    } else {
+      runs.push({
+        text: character,
+        script,
+      });
+    }
+  }
+
+  return runs;
+}
+
+function getRunFont(
+  script: Script,
+  fonts: CertificateFonts,
+) {
+  return fonts[script];
+}
+
+function measureTextRuns(
+  runs: TextRun[],
+  fonts: CertificateFonts,
+  fontSize: number,
+) {
+  return runs.reduce((width, run) => {
+    const font = getRunFont(run.script, fonts);
+
+    return width + font.widthOfTextAtSize(run.text, fontSize);
+  }, 0);
+}
+
 function drawCenteredText(
   page: PDFPage,
   text: string,
   y: number,
-  font: PDFFont,
+  fonts: CertificateFonts,
   size: number,
   color: ReturnType<typeof rgb>,
   maxWidth = 740,
 ) {
+  const runs = splitTextIntoScriptRuns(text);
+
   let fontSize = size;
 
-  while (
-    font.widthOfTextAtSize(text, fontSize) > maxWidth &&
-    fontSize > 14
-  ) {
-    fontSize -= 2;
+  let totalWidth = measureTextRuns(
+    runs,
+    fonts,
+    fontSize,
+  );
+
+  while (totalWidth > maxWidth && fontSize > 11) {
+    fontSize -= 1;
+
+    totalWidth = measureTextRuns(
+      runs,
+      fonts,
+      fontSize,
+    );
   }
 
-  const textWidth = font.widthOfTextAtSize(text, fontSize);
+  let x = (842 - totalWidth) / 2;
 
-  page.drawText(text, {
-    x: (842 - textWidth) / 2,
-    y,
-    size: fontSize,
-    font,
-    color,
-  });
+  for (const run of runs) {
+    const font = getRunFont(run.script, fonts);
+
+    const width = font.widthOfTextAtSize(
+      run.text,
+      fontSize,
+    );
+
+    page.drawText(run.text, {
+      x,
+      y,
+      size: fontSize,
+      font,
+      color,
+    });
+
+    x += width;
+  }
+}
+
+async function loadCertificateFonts(
+  pdf: PDFDocument,
+): Promise<CertificateFonts> {
+  const fontDirectory = path.join(
+    process.cwd(),
+    "public",
+    "fonts",
+  );
+
+  const [teluguBytes, devanagariBytes] = await Promise.all([
+    readFile(
+      path.join(
+        fontDirectory,
+        "NotoSansTelugu-Regular.ttf",
+      ),
+    ),
+    readFile(
+      path.join(
+        fontDirectory,
+        "NotoSansDevanagari-Regular.ttf",
+      ),
+    ),
+  ]);
+
+  const [latin, telugu, devanagari] = await Promise.all([
+    pdf.embedFont(StandardFonts.Helvetica),
+    pdf.embedFont(teluguBytes, { subset: true }),
+    pdf.embedFont(devanagariBytes, { subset: true }),
+  ]);
+
+  return {
+    latin,
+    telugu,
+    devanagari,
+  };
 }
 
 async function generateCertificatePdf(input: {
@@ -69,13 +208,12 @@ async function generateCertificatePdf(input: {
 }) {
   const pdf = await PDFDocument.create();
 
+  const fonts = await loadCertificateFonts(pdf);
+
   pdf.setTitle(`Certificate - ${input.attendeeName}`);
   pdf.setSubject(`Certificate for ${input.eventTitle}`);
 
   const page = pdf.addPage([842, 595]);
-
-  const normalFont = await pdf.embedFont(StandardFonts.Helvetica);
-  const boldFont = await pdf.embedFont(StandardFonts.HelveticaBold);
 
   const navy = rgb(0.12, 0.17, 0.35);
   const blue = rgb(0.20, 0.34, 0.72);
@@ -104,7 +242,7 @@ async function generateCertificatePdf(input: {
     page,
     "CREDENCE",
     505,
-    boldFont,
+    fonts,
     18,
     blue,
   );
@@ -113,7 +251,7 @@ async function generateCertificatePdf(input: {
     page,
     "CERTIFICATE OF PARTICIPATION",
     445,
-    boldFont,
+    fonts,
     31,
     navy,
   );
@@ -122,7 +260,7 @@ async function generateCertificatePdf(input: {
     page,
     "This certificate is proudly presented to",
     385,
-    normalFont,
+    fonts,
     17,
     grey,
   );
@@ -131,7 +269,7 @@ async function generateCertificatePdf(input: {
     page,
     input.attendeeName,
     325,
-    boldFont,
+    fonts,
     38,
     blue,
   );
@@ -140,7 +278,7 @@ async function generateCertificatePdf(input: {
     page,
     "for successfully attending and participating in",
     280,
-    normalFont,
+    fonts,
     16,
     grey,
   );
@@ -149,7 +287,7 @@ async function generateCertificatePdf(input: {
     page,
     input.eventTitle,
     235,
-    boldFont,
+    fonts,
     24,
     navy,
   );
@@ -168,7 +306,7 @@ async function generateCertificatePdf(input: {
     page,
     `Event date: ${eventDate}`,
     180,
-    normalFont,
+    fonts,
     13,
     grey,
   );
@@ -177,7 +315,7 @@ async function generateCertificatePdf(input: {
     page,
     `Venue: ${input.venue || "Not specified"}`,
     157,
-    normalFont,
+    fonts,
     13,
     grey,
   );
@@ -193,7 +331,7 @@ async function generateCertificatePdf(input: {
     page,
     "CREDENCE EVENT MANAGEMENT",
     91,
-    boldFont,
+    fonts,
     12,
     navy,
   );
@@ -204,7 +342,7 @@ async function generateCertificatePdf(input: {
       x: 55,
       y: 55,
       size: 9,
-      font: normalFont,
+      font: fonts.latin,
       color: grey,
     },
   );
@@ -213,21 +351,24 @@ async function generateCertificatePdf(input: {
     x: 650,
     y: 55,
     size: 9,
-    font: normalFont,
+    font: fonts.latin,
     color: grey,
   });
 
-  // Embed a QR code that opens the public certificate verification page.
-  const verificationQr = await QRCode.toBuffer(input.verificationUrl, {
-    type: "png",
-    errorCorrectionLevel: "M",
-    width: 360,
-    margin: 1,
-    color: {
-      dark: "#172554",
-      light: "#FFFFFFFF",
+  // Embed the QR code for the public verification page.
+  const verificationQr = await QRCode.toBuffer(
+    input.verificationUrl,
+    {
+      type: "png",
+      errorCorrectionLevel: "M",
+      width: 360,
+      margin: 1,
+      color: {
+        dark: "#172554",
+        light: "#FFFFFFFF",
+      },
     },
-  });
+  );
 
   const qrImage = await pdf.embedPng(verificationQr);
 
@@ -242,13 +383,55 @@ async function generateCertificatePdf(input: {
     x: 700,
     y: 415,
     size: 7,
-    font: boldFont,
+    font: fonts.latin,
     color: blue,
   });
 
   return Buffer.from(await pdf.save());
 }
 
+async function getOwnedClosedEvent(
+  eventId: string,
+  organizerId: string,
+) {
+  const [event] = await db
+    .select({
+      id: events.id,
+      title: events.title,
+      startsAt: events.startsAt,
+      venue: events.venue,
+      status: events.status,
+    })
+    .from(events)
+    .where(
+      and(
+        eq(events.id, eventId),
+        eq(events.organizerId, organizerId),
+      ),
+    )
+    .limit(1);
+
+  if (!event) {
+    return {
+      event: null,
+      error: "Event not found.",
+    };
+  }
+
+  if (event.status !== "closed") {
+    return {
+      event: null,
+      error: "Certificates are available only after event closure.",
+    };
+  }
+
+  return {
+    event,
+    error: null,
+  };
+}
+
+// POST: Generate or resend a certificate.
 export async function POST(request: NextRequest) {
   try {
     const organizer = await getCurrentOrganizer();
@@ -266,7 +449,7 @@ export async function POST(request: NextRequest) {
       body = await request.json();
     } catch {
       return NextResponse.json(
-        { error: "Invalid request." },
+        { error: "Invalid certificate request." },
         { status: 400 },
       );
     }
@@ -282,43 +465,18 @@ export async function POST(request: NextRequest) {
 
     const { eventId, registrationId } = parsed.data;
 
-    // Verify that this event belongs to the logged-in organizer.
-    const [event] = await db
-      .select({
-        id: events.id,
-        title: events.title,
-        startsAt: events.startsAt,
-        venue: events.venue,
-        status: events.status,
-      })
-      .from(events)
-      .where(
-        and(
-          eq(events.id, eventId),
-          eq(events.organizerId, organizer.id),
-        ),
-      )
-      .limit(1);
+    const { event, error } = await getOwnedClosedEvent(
+      eventId,
+      organizer.id,
+    );
 
     if (!event) {
       return NextResponse.json(
-        { error: "Event not found." },
-        { status: 404 },
-      );
-    }
-
-    // Certificates are available only after event closure.
-    if (event.status !== "closed") {
-      return NextResponse.json(
-        {
-          error:
-            "Certificates can only be issued after the event is closed.",
-        },
+        { error },
         { status: 400 },
       );
     }
 
-    // Only successfully checked-in participants are eligible.
     const [participant] = await db
       .select({
         id: registrations.id,
@@ -328,13 +486,15 @@ export async function POST(request: NextRequest) {
       .from(registrations)
       .innerJoin(
         checkIns,
-        eq(checkIns.registrationId, registrations.id),
+        and(
+          eq(checkIns.registrationId, registrations.id),
+          eq(checkIns.eventId, event.id),
+        ),
       )
       .where(
         and(
           eq(registrations.id, registrationId),
           eq(registrations.eventId, event.id),
-          eq(checkIns.eventId, event.id),
         ),
       )
       .limit(1);
@@ -349,7 +509,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Create one certificate record per participant per event.
+    // Create only one certificate record per registration.
     await db
       .insert(certificates)
       .values({
@@ -361,7 +521,6 @@ export async function POST(request: NextRequest) {
       })
       .onConflictDoNothing();
 
-    // Reuse the existing certificate number on retries.
     const [certificate] = await db
       .select()
       .from(certificates)
@@ -380,17 +539,25 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Use the configured public application URL when available. This avoids
-    // embedding a private/local server hostname in certificates issued online.
+    if (certificate.revokedAt) {
+      return NextResponse.json(
+        {
+          error:
+            "This certificate has been revoked and cannot be resent. Contact the organizer for assistance.",
+        },
+        { status: 409 },
+      );
+    }
+
     const appBaseUrl = (
       process.env.CREDENCE_APP_URL || request.nextUrl.origin
     ).replace(/\/+$/, "");
 
-    const verificationUrl = `${appBaseUrl}/verify/${encodeURIComponent(
-      certificate.certificateNumber,
-    )}`;
+    const verificationUrl =
+      `${appBaseUrl}/verify/${encodeURIComponent(
+        certificate.certificateNumber,
+      )}`;
 
-    // Generate the PDF with its public verification QR code.
     const pdfBuffer = await generateCertificatePdf({
       attendeeName: participant.attendeeName,
       eventTitle: event.title,
@@ -401,7 +568,6 @@ export async function POST(request: NextRequest) {
       verificationUrl,
     });
 
-    // Send the PDF as an email attachment through Google Apps Script.
     const emailSent = await sendParticipantCertificateEmail({
       to: participant.attendeeEmail,
       attendeeName: participant.attendeeName,
@@ -423,7 +589,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Record successful email delivery.
     await db
       .update(certificates)
       .set({
@@ -438,10 +603,130 @@ export async function POST(request: NextRequest) {
       emailSent: true,
     });
   } catch (error) {
+    if (error instanceof UnsupportedCertificateScriptError) {
+      return NextResponse.json(
+        { error: error.message },
+        { status: 422 },
+      );
+    }
+
     console.error("Certificate generation error:", error);
 
     return NextResponse.json(
-      { error: "Unable to generate the certificate." },
+      {
+        error:
+          "Unable to generate the certificate. Check that the required font assets are installed.",
+      },
+      { status: 500 },
+    );
+  }
+}
+
+// PATCH: Revoke one certificate belonging to an event owned by this organizer.
+export async function PATCH(request: NextRequest) {
+  try {
+    const organizer = await getCurrentOrganizer();
+
+    if (!organizer) {
+      return NextResponse.json(
+        { error: "Unauthorized. Please log in." },
+        { status: 401 },
+      );
+    }
+
+    let body: unknown;
+
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        { error: "Invalid certificate revocation request." },
+        { status: 400 },
+      );
+    }
+
+    const parsed = certificateSchema.safeParse(body);
+
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Invalid certificate revocation details." },
+        { status: 400 },
+      );
+    }
+
+    const { eventId, registrationId } = parsed.data;
+
+    const { event, error } = await getOwnedClosedEvent(
+      eventId,
+      organizer.id,
+    );
+
+    if (!event) {
+      return NextResponse.json(
+        { error },
+        { status: 400 },
+      );
+    }
+
+    const [revokedCertificate] = await db
+      .update(certificates)
+      .set({
+        revokedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(certificates.eventId, eventId),
+          eq(certificates.registrationId, registrationId),
+          isNull(certificates.revokedAt),
+        ),
+      )
+      .returning({
+        certificateNumber: certificates.certificateNumber,
+        revokedAt: certificates.revokedAt,
+      });
+
+    if (!revokedCertificate) {
+      const [existingCertificate] = await db
+        .select({
+          revokedAt: certificates.revokedAt,
+        })
+        .from(certificates)
+        .innerJoin(
+          events,
+          eq(events.id, certificates.eventId),
+        )
+        .where(
+          and(
+            eq(certificates.eventId, eventId),
+            eq(certificates.registrationId, registrationId),
+            eq(events.organizerId, organizer.id),
+          ),
+        )
+        .limit(1);
+
+      if (!existingCertificate) {
+        return NextResponse.json(
+          { error: "Certificate not found." },
+          { status: 404 },
+        );
+      }
+
+      return NextResponse.json(
+        { error: "This certificate has already been revoked." },
+        { status: 409 },
+      );
+    }
+
+    return NextResponse.json({
+      message: "Certificate revoked successfully.",
+      certificateNumber: revokedCertificate.certificateNumber,
+      revokedAt: revokedCertificate.revokedAt,
+    });
+  } catch (error) {
+    console.error("Certificate revocation error:", error);
+
+    return NextResponse.json(
+      { error: "Unable to revoke this certificate." },
       { status: 500 },
     );
   }

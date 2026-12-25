@@ -28,7 +28,7 @@ const previewSchema = z.object({
   ticketCode: z.string().regex(/^[a-fA-F0-9]{32}$/),
 });
 
-const MAX_SCANS_PER_MINUTE = 12;
+const MAX_SCANS_PER_MINUTE = 60;
 const PREVIEW_DURATION_MS = 2 * 60 * 1000;
 
 export async function POST(request: NextRequest) {
@@ -123,7 +123,7 @@ export async function POST(request: NextRequest) {
 
     if (Number(scanCount?.total ?? 0) >= MAX_SCANS_PER_MINUTE) {
       return NextResponse.json(
-        { error: "Too many scan attempts. Please wait one minute." },
+        { error: "The scan limit has been reached. Please pause briefly and try again." },
         { status: 429 },
       );
     }

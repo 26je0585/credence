@@ -7,6 +7,7 @@ import { eq } from "drizzle-orm";
 
 import { db } from "@/db";
 import { staffAccounts, staffSessions } from "@/db/schema";
+import { clearRateLimit, consumeRateLimit } from "@/lib/rate-limit";
 import {
   STAFF_SESSION_COOKIE_NAME,
   STAFF_SESSION_DURATION_SECONDS,
@@ -39,12 +40,37 @@ export async function POST(request: NextRequest) {
   }
 
   const { email, password } = validation.data;
+  const normalizedEmail = email.toLowerCase();
 
   try {
+    const rateLimit = await consumeRateLimit(
+      request,
+      "staff-login",
+      normalizedEmail,
+      5,
+      15 * 60 * 1000,
+    );
+
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        {
+          message: "Too many sign-in attempts. Please try again later.",
+          retryAfterSeconds: rateLimit.retryAfterSeconds,
+        },
+        {
+          status: 429,
+          headers: {
+            "Retry-After": String(rateLimit.retryAfterSeconds),
+            "Cache-Control": "no-store",
+          },
+        },
+      );
+    }
+
     const [staff] = await db
       .select()
       .from(staffAccounts)
-      .where(eq(staffAccounts.email, email.toLowerCase()))
+      .where(eq(staffAccounts.email, normalizedEmail))
       .limit(1);
 
     if (!staff) {
@@ -65,6 +91,8 @@ export async function POST(request: NextRequest) {
         { status: 401 }
       );
     }
+
+    await clearRateLimit(request, "staff-login", normalizedEmail);
 
     const sessionToken = randomBytes(32).toString("hex");
 

@@ -85,6 +85,20 @@
       "when": 1798062300000,
       "tag": "0011_account_email_registry_and_event_staff_guards",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798180239583,
+      "tag": "0012_credence_audit_fixes",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798203384427,
+      "tag": "0013_email_and_event_race_guards",
+      "breakpoints": true
     }
   ]
 }

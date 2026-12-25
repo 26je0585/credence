@@ -7,7 +7,11 @@ import { z } from "zod";
 import { db } from "@/db";
 import { events, registrations } from "@/db/schema";
 import { sendParticipantTicketEmail } from "@/lib/ticket-email";
-import { isAccountEmailRoleConflict } from "@/lib/account-email";
+import {
+  isAccountEmailRoleConflict,
+  isEventNotPublishedError,
+} from "@/lib/account-email";
+import { consumeRateLimit } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 
@@ -76,6 +80,30 @@ export async function POST(
 
     const data = parsed.data;
     const normalizedEmail = data.attendeeEmail.toLowerCase();
+
+    const rateLimit = await consumeRateLimit(
+      request,
+      "participant-registration",
+      `${slug}:${normalizedEmail}`,
+      5,
+      60 * 60 * 1000,
+    );
+
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        {
+          error: "Too many registration attempts. Please try again later.",
+          retryAfterSeconds: rateLimit.retryAfterSeconds,
+        },
+        {
+          status: 429,
+          headers: {
+            "Retry-After": String(rateLimit.retryAfterSeconds),
+            "Cache-Control": "no-store",
+          },
+        },
+      );
+    }
 
     const [event] = await db
       .select({
@@ -179,6 +207,13 @@ export async function POST(
       { status: 201 },
     );
   } catch (error) {
+    if (isEventNotPublishedError(error)) {
+      return NextResponse.json(
+        { error: "Registration for this event is closed." },
+        { status: 409 },
+      );
+    }
+
     if (isAccountEmailRoleConflict(error)) {
       return NextResponse.json(
         {

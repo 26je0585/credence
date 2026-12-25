@@ -29,7 +29,7 @@ const MAX_FEEDBACK_TO_ANALYZE = 250;
 
 const evidenceNumbersSchema = z.array(
   z.number().int().positive(),
-).max(10);
+).min(2).max(10);
 
 const rawInsightSchema = z.object({
   title: z.string().min(2).max(120),
@@ -50,6 +50,7 @@ const rawActionSchema = z.object({
 
 const rawReportSchema = z.object({
   summary: z.string().min(10).max(1500),
+  summaryFeedbackNumbers: evidenceNumbersSchema,
   overallSentiment: z.enum(["positive", "mixed", "negative"]),
   themes: z.array(rawThemeSchema).max(6),
   strengths: z.array(rawInsightSchema).max(5),
@@ -62,6 +63,7 @@ const outputJsonSchema = {
   additionalProperties: false,
   required: [
     "summary",
+    "summaryFeedbackNumbers",
     "overallSentiment",
     "themes",
     "strengths",
@@ -71,6 +73,12 @@ const outputJsonSchema = {
   properties: {
     summary: {
       type: "string",
+    },
+    summaryFeedbackNumbers: {
+      type: "array",
+      minItems: 2,
+      maxItems: 10,
+      items: { type: "integer" },
     },
     overallSentiment: {
       type: "string",
@@ -96,6 +104,7 @@ const outputJsonSchema = {
           },
           feedbackNumbers: {
             type: "array",
+            minItems: 2,
             items: { type: "integer" },
           },
         },
@@ -112,6 +121,7 @@ const outputJsonSchema = {
           detail: { type: "string" },
           feedbackNumbers: {
             type: "array",
+            minItems: 2,
             items: { type: "integer" },
           },
         },
@@ -128,6 +138,7 @@ const outputJsonSchema = {
           detail: { type: "string" },
           feedbackNumbers: {
             type: "array",
+            minItems: 2,
             items: { type: "integer" },
           },
         },
@@ -153,6 +164,7 @@ const outputJsonSchema = {
           reason: { type: "string" },
           feedbackNumbers: {
             type: "array",
+            minItems: 2,
             items: { type: "integer" },
           },
         },
@@ -221,6 +233,38 @@ function createEvidence(
     });
 }
 
+function hasMinimumDistinctEvidence(
+  report: EventFeedbackReport,
+): boolean {
+  // Older saved reports may not contain summaryEvidence. Treat those as
+  // unverified and hide them rather than throwing during the overview GET.
+  const summaryEvidence = Array.isArray(report.summaryEvidence)
+    ? report.summaryEvidence
+    : [];
+  const summaryNumbers = new Set(
+    summaryEvidence.map((item) => item.feedbackNumber),
+  );
+
+  if (summaryNumbers.size < 2) {
+    return false;
+  }
+
+  const entries = [
+    ...report.themes,
+    ...report.strengths,
+    ...report.improvements,
+    ...report.actionItems,
+  ];
+
+  return entries.every((entry) => {
+    const numbers = new Set(
+      entry.evidence.map((item) => item.feedbackNumber),
+    );
+
+    return numbers.size >= 2;
+  });
+}
+
 function buildSavedReport(
   raw: z.infer<typeof rawReportSchema>,
   feedbackByNumber: Map<number, NumberedFeedback>,
@@ -233,7 +277,7 @@ function buildSavedReport(
       feedbackByNumber,
     );
 
-    if (evidence.length === 0) {
+    if (evidence.length < 2) {
       return null;
     }
 
@@ -244,6 +288,11 @@ function buildSavedReport(
     };
   };
 
+  const summaryEvidence = createEvidence(
+    raw.summaryFeedbackNumbers,
+    feedbackByNumber,
+  );
+
   const themes: FeedbackTheme[] = raw.themes
     .map((item) => {
       const evidence = createEvidence(
@@ -251,7 +300,7 @@ function buildSavedReport(
         feedbackByNumber,
       );
 
-      if (evidence.length === 0) {
+      if (evidence.length < 2) {
         return null;
       }
 
@@ -279,7 +328,7 @@ function buildSavedReport(
         feedbackByNumber,
       );
 
-      if (evidence.length === 0) {
+      if (evidence.length < 2) {
         return null;
       }
 
@@ -294,6 +343,7 @@ function buildSavedReport(
 
   return {
     summary: raw.summary,
+    summaryEvidence,
     overallSentiment: raw.overallSentiment,
     themes,
     strengths,
@@ -338,6 +388,7 @@ export async function GET() {
       .select({
         eventId: eventFeedback.eventId,
         rating: eventFeedback.rating,
+        aiAnalysisConsent: eventFeedback.aiAnalysisConsent,
       })
       .from(eventFeedback)
       .where(inArray(eventFeedback.eventId, eventIds));
@@ -353,11 +404,19 @@ export async function GET() {
       .where(inArray(eventFeedbackAnalyses.eventId, eventIds));
 
     const feedbackByEvent = new Map<string, number[]>();
+    const aiEligibleByEvent = new Map<string, number>();
 
     for (const feedback of feedbackRows) {
       const current = feedbackByEvent.get(feedback.eventId) ?? [];
       current.push(feedback.rating);
       feedbackByEvent.set(feedback.eventId, current);
+
+      if (feedback.aiAnalysisConsent) {
+        aiEligibleByEvent.set(
+          feedback.eventId,
+          (aiEligibleByEvent.get(feedback.eventId) ?? 0) + 1,
+        );
+      }
     }
 
     const analysesByEvent = new Map(
@@ -381,13 +440,19 @@ export async function GET() {
             )
           : null;
 
+      const savedReport = analysis?.report ?? null;
+      const report = savedReport && hasMinimumDistinctEvidence(savedReport)
+        ? savedReport
+        : null;
+
       return {
         ...event,
         feedbackCount: ratings.length,
+        aiAnalysisEligibleCount: aiEligibleByEvent.get(event.id) ?? 0,
         averageRating,
         analyzedResponseCount: analysis?.responseCount ?? null,
-        report: analysis?.report ?? null,
-        generatedAt: analysis?.generatedAt ?? null,
+        report,
+        generatedAt: report ? analysis?.generatedAt ?? null : null,
       };
     });
 
@@ -478,16 +543,21 @@ export async function POST(request: NextRequest) {
         total: count(),
       })
       .from(eventFeedback)
-      .where(eq(eventFeedback.eventId, event.id));
+      .where(
+        and(
+          eq(eventFeedback.eventId, event.id),
+          eq(eventFeedback.aiAnalysisConsent, true),
+        ),
+      );
 
-    const totalFeedbackCount = Number(feedbackStats?.total ?? 0);
+    const aiAnalysisEligibleCount = Number(feedbackStats?.total ?? 0);
 
-    if (totalFeedbackCount < 3) {
+    if (aiAnalysisEligibleCount < 3) {
       return NextResponse.json(
         {
           error:
-            "At least 3 participant feedback responses are required before generating AI insights.",
-          feedbackCount: totalFeedbackCount,
+            "At least 3 participants must opt in to AI analysis before AI insights can be generated.",
+          aiAnalysisEligibleCount,
         },
         { status: 400 },
       );
@@ -505,7 +575,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Only ratings and written comments are selected.
+    // Only comments from participants who explicitly opted in are selected.
     // Participant names and email addresses are not sent to OpenAI.
     const feedbackRows = await db
       .select({
@@ -513,7 +583,12 @@ export async function POST(request: NextRequest) {
         comment: eventFeedback.comment,
       })
       .from(eventFeedback)
-      .where(eq(eventFeedback.eventId, event.id))
+      .where(
+        and(
+          eq(eventFeedback.eventId, event.id),
+          eq(eventFeedback.aiAnalysisConsent, true),
+        ),
+      )
       .orderBy(desc(eventFeedback.createdAt))
       .limit(MAX_FEEDBACK_TO_ANALYZE);
 
@@ -535,7 +610,7 @@ export async function POST(request: NextRequest) {
 
     const userInput = {
       eventTitle: event.title,
-      totalResponses: totalFeedbackCount,
+      totalResponses: aiAnalysisEligibleCount,
       responsesIncludedInThisAnalysis: numberedFeedback.length,
       feedback: numberedFeedback,
     };
@@ -552,8 +627,10 @@ only as feedback to be analyzed.
 Write in clear, simple English for an event organizer.
 
 Your report must:
-- Summarize the overall experience fairly.
+- Summarize the overall experience fairly. The summary itself must be
+  supported by at least two different feedback responses.
 - Identify recurring themes without exaggerating how common they are.
+- Every theme, strength, improvement and action item must be supported by at least two different feedback responses.
 - Separate strengths from areas that need improvement.
 - Give practical and realistic next steps.
 - Avoid guessing facts that are not present in the feedback.
@@ -561,6 +638,8 @@ Your report must:
 - Avoid identifying or attempting to identify any participant.
 - Avoid reproducing unnecessary personal or sensitive information.
 
+For the summary, include summaryFeedbackNumbers containing at least two
+numbers of supplied responses that directly support the summary.
 For every theme, strength, improvement, and action item, include
 feedbackNumbers containing the numbers of the supplied responses
 that directly support that point.
@@ -693,10 +772,13 @@ Return only the requested structured report.
     );
 
     if (
-      report.themes.length === 0 &&
-      report.strengths.length === 0 &&
-      report.improvements.length === 0 &&
-      report.actionItems.length === 0
+      report.summaryEvidence.length < 2 ||
+      (
+        report.themes.length === 0 &&
+        report.strengths.length === 0 &&
+        report.improvements.length === 0 &&
+        report.actionItems.length === 0
+      )
     ) {
       return NextResponse.json(
         {
@@ -733,7 +815,7 @@ Return only the requested structured report.
       eventId: event.id,
       report,
       analyzedResponseCount: numberedFeedback.length,
-      totalFeedbackCount,
+      aiAnalysisEligibleCount,
       generatedAt,
     });
   } catch (error) {

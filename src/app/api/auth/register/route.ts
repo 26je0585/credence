@@ -5,6 +5,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { organizers } from "@/db/schema";
 import { isAccountEmailRoleConflict } from "@/lib/account-email";
+import { consumeRateLimit } from "@/lib/rate-limit";
 
 // Validate the registration data
 const registerSchema = z.object({
@@ -49,6 +50,30 @@ export async function POST(request: NextRequest) {
   const normalizedEmail = email.toLowerCase();
 
   try {
+    const rateLimit = await consumeRateLimit(
+      request,
+      "organizer-register",
+      normalizedEmail,
+      5,
+      60 * 60 * 1000,
+    );
+
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        {
+          message: "Too many registration attempts. Please try again later.",
+          retryAfterSeconds: rateLimit.retryAfterSeconds,
+        },
+        {
+          status: 429,
+          headers: {
+            "Retry-After": String(rateLimit.retryAfterSeconds),
+            "Cache-Control": "no-store",
+          },
+        },
+      );
+    }
+
     // Convert the password into a secure hash
     const passwordHash = await hash(password, 12);
 
@@ -89,7 +114,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           message:
-            "This email is already used by a participant or staff account. Please use a different email.",
+            "This email is already reserved for a staff account. Please use a different email.",
         },
         { status: 409 },
       );

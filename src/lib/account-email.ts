@@ -41,6 +41,8 @@ export function isEventNotPublishedError(error: unknown): boolean {
   return (
     details.includes("credence_event_not_published") ||
     details.includes("event_staff_active_requires_published_event") ||
-    details.includes("staff_invitation_requires_published_event")
+    details.includes("staff_invitation_requires_published_event") ||
+    details.includes("registration_requires_published_event") ||
+    details.includes("check_in_requires_published_event")
   );
 }

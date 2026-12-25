@@ -41,11 +41,6 @@ export default function FeedbackForm({ slug }: Props) {
       return;
     }
 
-    if (!aiAnalysisConsent) {
-      setError("Please confirm the AI analysis notice before submitting.");
-      return;
-    }
-
     setSubmitting(true);
 
     try {
@@ -201,15 +196,15 @@ export default function FeedbackForm({ slug }: Props) {
           checked={aiAnalysisConsent}
           onChange={(event) => setAiAnalysisConsent(event.target.checked)}
           className="mt-1 size-4 accent-blue-600"
-          required
         />
 
         <span className="text-xs leading-5 text-slate-600">
-          I understand that my written feedback may be processed by AI
-          to prepare an event feedback summary for the organizer. My
-          name and email address are not included in that AI analysis.
-          I will not include sensitive personal information in my
-          feedback.
+          <strong>Optional AI analysis consent.</strong> I agree that my
+          written feedback may be processed by AI to prepare an event
+          feedback summary for the organizer. My name and email address
+          are not included. Leave this unchecked to submit feedback
+          without allowing your written comment to be used for AI analysis.
+          Please do not include sensitive personal information.
         </span>
       </label>
 

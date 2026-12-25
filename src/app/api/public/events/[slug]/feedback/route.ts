@@ -21,7 +21,7 @@ const feedbackSchema = z.object({
   ticketCode: z.string().trim().regex(/^[a-f0-9]{32}$/i),
   rating: z.number().int().min(1).max(5),
   comment: z.string().trim().min(10).max(1500),
-  aiAnalysisConsent: z.literal(true),
+  aiAnalysisConsent: z.boolean().optional().default(false),
 });
 
 export async function POST(
@@ -48,7 +48,7 @@ export async function POST(
       return NextResponse.json(
         {
           error:
-            "Enter a valid ticket code, rating, feedback comment and AI analysis consent.",
+            "Enter a valid ticket code, rating and feedback comment.",
         },
         { status: 400 },
       );
@@ -115,7 +115,7 @@ export async function POST(
         registrationId: participant.id,
         rating: parsed.data.rating,
         comment: parsed.data.comment,
-        aiAnalysisConsent: true,
+        aiAnalysisConsent: parsed.data.aiAnalysisConsent,
       })
       .onConflictDoNothing()
       .returning({

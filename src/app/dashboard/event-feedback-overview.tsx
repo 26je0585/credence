@@ -39,6 +39,7 @@ type ClosedEvent = {
   title: string;
   slug: string;
   feedbackCount: number;
+  aiAnalysisEligibleCount: number;
   averageRating: number | null;
   analyzedResponseCount: number | null;
   report: FeedbackReport | null;
@@ -52,7 +53,7 @@ type ApiResponse = {
   eventId?: string;
   report?: FeedbackReport;
   analyzedResponseCount?: number;
-  totalFeedbackCount?: number;
+  aiAnalysisEligibleCount?: number;
   generatedAt?: string;
 };
 
@@ -273,7 +274,7 @@ export default function EventFeedbackOverview() {
                 ...event,
                 report: data.report!,
                 analyzedResponseCount:
-                  data.analyzedResponseCount ?? event.feedbackCount,
+                  data.analyzedResponseCount ?? event.aiAnalysisEligibleCount,
                 generatedAt: data.generatedAt ?? new Date().toISOString(),
               }
             : event,
@@ -387,7 +388,7 @@ export default function EventFeedbackOverview() {
                   <button
                     type="button"
                     onClick={() => void handleGenerate(event.id)}
-                    disabled={busy || event.feedbackCount < 3}
+                    disabled={busy || event.aiAnalysisEligibleCount < 3}
                     className="rounded-lg bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {busy
@@ -399,11 +400,13 @@ export default function EventFeedbackOverview() {
                 </div>
               </div>
 
-              {event.feedbackCount < 3 && (
+              {event.aiAnalysisEligibleCount < 3 && (
                 <p className="mt-4 rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-800">
-                  At least 3 responses are required before generating
-                  AI insights. Share the feedback page with checked-in
-                  participants to collect more responses.
+                  At least 3 participants must opt in before their written
+                  comments can be used for AI insights. So far, {event.aiAnalysisEligibleCount}{" "}
+                  AI-consented {event.aiAnalysisEligibleCount === 1 ? "response is" : "responses are"} available.
+                  Feedback submitted without AI consent still contributes to the event&apos;s
+                  response total and average rating, but is not sent for AI analysis.
                 </p>
               )}
 
