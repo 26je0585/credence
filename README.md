@@ -14,6 +14,9 @@ Credence manages an event from registration through check-in, feedback and certi
 - PDF participation certificates with public QR verification and revocation status.
 - Background dashboard refresh without full-page reloads.
 
+- Check-in opens 2 hours before the event starts and closes 2 hours after it ends.
+- Organizers can email all pending certificates for a closed event.
+
 ## Technology
 
 - Next.js App Router, React and TypeScript.
@@ -110,3 +113,13 @@ while testing.
 GitHub Actions validates lint, TypeScript, the committed test suite and the
 production build. These checks do not replace testing email delivery, camera
 permissions, Neon concurrency, or the full event lifecycle in a browser.
+
+
+## Operational safeguards
+
+- Authentication and public registration use both per-identity and per-IP rate limits. Per-IP ceilings are deliberately higher to avoid blocking groups sharing campus Wi-Fi; per-identity limits remain in place.
+- Organizer certificate delivery is sequential, shows per-recipient progress and a final sent/failed summary, and displays the remaining daily Gmail recipient quota when the Apps Script deployment supports it.
+- Event end times must follow start times, and registration deadlines must precede event starts at the database level for new and updated rows. Migration `0015_event_time_integrity_checks.sql` adds these checks as `NOT VALID` so legacy rows do not block rollout.
+- Follow `docs/RELEASE-VERIFICATION.md` on a dedicated Neon test branch before production release.
+
+After changing `google-apps-script/Code.gs`, deploy a new version of the Apps Script web app. A Git push does not deploy Apps Script code.

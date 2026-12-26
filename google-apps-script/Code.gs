@@ -21,22 +21,43 @@ function doPost(e) {
       return jsonResponse({ success: false, error: "Unauthorized" });
     }
 
+    // The quota endpoint is authenticated and returns only the remaining
+    // recipient allowance; it never accepts or sends an email.
+    if (payload.action === "quota_status") {
+      return jsonResponse({
+        success: true,
+        remainingRecipients: MailApp.getRemainingDailyQuota(),
+      });
+    }
+
     const to = String(payload.to || "").trim();
     if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
       return jsonResponse({ success: false, error: "Invalid recipient" });
     }
 
+    const remainingBeforeSend = MailApp.getRemainingDailyQuota();
+    if (remainingBeforeSend < 1) {
+      return jsonResponse({
+        success: false,
+        error: "Daily Gmail recipient quota is exhausted.",
+        remainingRecipients: remainingBeforeSend,
+      });
+    }
+
     const emailType = payload.emailType || payload.action || "participant_ticket";
     const email = buildEmail(emailType, payload);
 
-    GmailApp.sendEmail(to, email.subject, email.textBody, {
+    MailApp.sendEmail(to, email.subject, email.textBody, {
       htmlBody: email.htmlBody,
       name: "Credence Events",
       inlineImages: email.inlineImages || {},
       attachments: email.attachments || [],
     });
 
-    return jsonResponse({ success: true });
+    return jsonResponse({
+      success: true,
+      remainingRecipients: MailApp.getRemainingDailyQuota(),
+    });
   } catch (error) {
     console.error("Credence email webhook failed:", error);
     return jsonResponse({ success: false, error: "Email could not be sent" });
@@ -45,14 +66,20 @@ function doPost(e) {
 
 function buildEmail(emailType, payload) {
   const attendeeName = String(payload.attendeeName || "there");
-  const eventTitle = safeText(payload.eventTitle || "Your event");
-  const eventDate = safeText(payload.eventDate || "To be announced");
-  const venue = safeText(payload.venue || "To be announced");
+  const eventTitle = plainText(payload.eventTitle || "Your event");
+  const htmlEventTitle = safeText(eventTitle);
+  const eventDate = plainText(payload.eventDate || "To be announced");
+  const htmlEventDate = safeText(eventDate);
+  const venue = plainText(payload.venue || "To be announced");
+  const htmlVenue = safeText(venue);
 
   if (emailType === "staff_invitation") {
-    const organizerName = safeText(payload.organizerName || "The event organizer");
-    const invitationLink = safeAttribute(payload.staffInvitationLink || "");
-    const expiry = safeText(payload.invitationExpiresAt || "24 hours from issue");
+    const organizerName = plainText(payload.organizerName || "The event organizer");
+    const htmlOrganizerName = safeText(organizerName);
+    const invitationLink = plainText(payload.staffInvitationLink || "");
+    const htmlInvitationLink = safeAttribute(invitationLink);
+    const expiry = plainText(payload.invitationExpiresAt || "24 hours from issue");
+    const htmlExpiry = safeText(expiry);
 
     return {
       subject: "Invitation to join the event staff — " + eventTitle,
@@ -64,17 +91,18 @@ function buildEmail(emailType, payload) {
       htmlBody: shell(
         "Staff invitation",
         "Hello " + attendeeName + ",",
-        "<p>" + organizerName + " invited you to help manage <strong>" + eventTitle +
-          "</strong>.</p><p><strong>Event date:</strong> " + eventDate +
-          "</p><p><a href=\"" + invitationLink +
-          "\" style=\"display:inline-block;padding:12px 18px;border-radius:9px;background:#6d55cc;color:#fff;text-decoration:none;font-weight:700\">Accept invitation</a></p><p>This link expires at " + expiry +
+        "<p>" + htmlOrganizerName + " invited you to help manage <strong>" + htmlEventTitle +
+          "</strong>.</p><p><strong>Event date:</strong> " + htmlEventDate +
+          "</p><p><a href=\"" + htmlInvitationLink +
+          "\" style=\"display:inline-block;padding:12px 18px;border-radius:9px;background:#6d55cc;color:#fff;text-decoration:none;font-weight:700\">Accept invitation</a></p><p>This link expires at " + htmlExpiry +
           ". If you were not expecting this invitation, you can ignore this email.</p>",
       ),
     };
   }
 
   if (emailType === "staff_assignment") {
-    const organizerName = safeText(payload.organizerName || "The event organizer");
+    const organizerName = plainText(payload.organizerName || "The event organizer");
+    const htmlOrganizerName = safeText(organizerName);
     return {
       subject: "You have been assigned to " + eventTitle,
       textBody:
@@ -84,16 +112,17 @@ function buildEmail(emailType, payload) {
       htmlBody: shell(
         "Staff assignment",
         "Hello " + attendeeName + ",",
-        "<p>You have been assigned to help with <strong>" + eventTitle +
-          "</strong>.</p><p><strong>Event date:</strong> " + eventDate +
-          "<br><strong>Venue:</strong> " + venue +
+        "<p>You have been assigned to help with <strong>" + htmlEventTitle +
+          "</strong>.</p><p><strong>Event date:</strong> " + htmlEventDate +
+          "<br><strong>Venue:</strong> " + htmlVenue +
           "</p><p>Sign in to your Credence staff account to view the event.</p>",
       ),
     };
   }
 
   if (emailType === "checkin_confirmation") {
-    const checkInTime = safeText(payload.checkInTime || "Just now");
+    const checkInTime = plainText(payload.checkInTime || "Just now");
+    const htmlCheckInTime = safeText(checkInTime);
     return {
       subject: "Check-in confirmed — " + eventTitle,
       textBody:
@@ -103,17 +132,18 @@ function buildEmail(emailType, payload) {
       htmlBody: shell(
         "Check-in confirmed",
         "Hello " + attendeeName + ",",
-        "<p>Your check-in for <strong>" + eventTitle +
-          "</strong> has been confirmed.</p><p><strong>Event date:</strong> " + eventDate +
-          "<br><strong>Venue:</strong> " + venue +
-          "<br><strong>Check-in time:</strong> " + checkInTime +
+        "<p>Your check-in for <strong>" + htmlEventTitle +
+          "</strong> has been confirmed.</p><p><strong>Event date:</strong> " + htmlEventDate +
+          "<br><strong>Venue:</strong> " + htmlVenue +
+          "<br><strong>Check-in time:</strong> " + htmlCheckInTime +
           "</p><p>Thank you for attending.</p>",
       ),
     };
   }
 
   if (emailType === "certificate_delivery") {
-    const certificateNumber = safeText(payload.certificateNumber || "");
+    const certificateNumber = plainText(payload.certificateNumber || "");
+    const htmlCertificateNumber = safeText(certificateNumber);
     const pdfBytes = Utilities.base64Decode(String(payload.pdfBase64 || ""));
     if (!pdfBytes.length) {
       throw new Error("Certificate PDF attachment is missing.");
@@ -135,9 +165,9 @@ function buildEmail(emailType, payload) {
       htmlBody: shell(
         "Your certificate is ready",
         "Hello " + attendeeName + ",",
-        "<p>Your participation certificate for <strong>" + eventTitle +
+        "<p>Your participation certificate for <strong>" + htmlEventTitle +
           "</strong> is attached.</p><p><strong>Certificate ID:</strong> " +
-          certificateNumber + "<br><strong>Event date:</strong> " + eventDate +
+          htmlCertificateNumber + "<br><strong>Event date:</strong> " + htmlEventDate +
           "</p><p>Use the QR code on the certificate to verify it.</p>",
       ),
       attachments: [certificatePdf],
@@ -145,7 +175,8 @@ function buildEmail(emailType, payload) {
   }
 
   // The participant ticket request does not set emailType. This is the default.
-  const ticketCode = safeText(payload.ticketCode || "");
+  const ticketCode = plainText(payload.ticketCode || "");
+  const htmlTicketCode = safeText(ticketCode);
   const qrBase64 = String(payload.qrBase64 || "");
   const inlineImages = {};
   let qrHtml = "";
@@ -170,11 +201,11 @@ function buildEmail(emailType, payload) {
     htmlBody: shell(
       "Your event ticket",
       "Hello " + attendeeName + ",",
-      "<p>Your registration for <strong>" + eventTitle +
-        "</strong> is confirmed.</p><p><strong>Event date:</strong> " + eventDate +
-        "<br><strong>Venue:</strong> " + venue +
+      "<p>Your registration for <strong>" + htmlEventTitle +
+        "</strong> is confirmed.</p><p><strong>Event date:</strong> " + htmlEventDate +
+        "<br><strong>Venue:</strong> " + htmlVenue +
         "</p>" + qrHtml +
-        "<p><strong>Ticket code:</strong><br><span style=\"font-family:monospace;word-break:break-all\">" + ticketCode +
+        "<p><strong>Ticket code:</strong><br><span style=\"font-family:monospace;word-break:break-all\">" + htmlTicketCode +
         "</span></p><p>Keep this code safe and present your QR code at check-in.</p>",
     ),
     inlineImages: inlineImages,
@@ -189,6 +220,11 @@ function shell(heading, greeting, content) {
     "<p>" + safeText(greeting) + "</p>" + content +
     "<p style=\"margin-top:28px;color:#667085;font-size:12px\">This is an automated message from Credence.</p>" +
     "</div></body></html>";
+}
+
+// Subjects and plain-text bodies must not contain HTML codes or injected lines.
+function plainText(value) {
+  return String(value).replace(/[\r\n]+/g, " ");
 }
 
 function safeText(value) {

@@ -11,7 +11,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --experimental-strip-types --test tests/account-email.test.ts tests/certificate-fonts.test.ts"
+    "test": "node --experimental-strip-types --test tests/account-email.test.ts tests/certificate-fonts.test.ts tests/fixes.test.ts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",

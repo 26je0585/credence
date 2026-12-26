@@ -113,7 +113,16 @@ export const events = pgTable("events", {
     .defaultNow()
     .notNull()
     .$onUpdate(() => new Date()),
-});
+}, (table) => [
+  check(
+    "events_end_after_start_check",
+    sql`${table.endsAt} > ${table.startsAt}`,
+  ),
+  check(
+    "events_registration_deadline_before_start_check",
+    sql`${table.registrationDeadline} < ${table.startsAt}`,
+  ),
+]);
 
 export const staffAccounts = pgTable("staff_accounts", {
   id: uuid("id").defaultRandom().primaryKey(),

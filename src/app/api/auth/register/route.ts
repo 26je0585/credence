@@ -50,13 +50,24 @@ export async function POST(request: NextRequest) {
   const normalizedEmail = email.toLowerCase();
 
   try {
-    const rateLimit = await consumeRateLimit(
+    // Per-address limit: stops one client rotating email addresses.
+    const addressLimit = await consumeRateLimit(
       request,
-      "organizer-register",
-      normalizedEmail,
-      5,
+      "organizer-register-address",
+      "all",
+      100,
       60 * 60 * 1000,
     );
+
+    const rateLimit = addressLimit.allowed
+      ? await consumeRateLimit(
+        request,
+        "organizer-register",
+        normalizedEmail,
+        5,
+        60 * 60 * 1000,
+      )
+      : addressLimit;
 
     if (!rateLimit.allowed) {
       return NextResponse.json(

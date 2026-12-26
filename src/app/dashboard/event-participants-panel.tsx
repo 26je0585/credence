@@ -33,6 +33,20 @@ type TicketMessage = {
   isError: boolean;
 };
 
+type BulkCertificateProgress = {
+  completed: number;
+  total: number;
+  sent: number;
+  failed: number;
+  currentName: string;
+};
+
+type BulkCertificateSummary = {
+  total: number;
+  sent: number;
+  failed: number;
+};
+
 type Props = {
   eventId: string;
   slug: string;
@@ -76,6 +90,14 @@ export default function EventParticipantsPanel({
 
   const [certificateActionLoadingId, setCertificateActionLoadingId] =
     useState<string | null>(null);
+  const [bulkSending, setBulkSending] = useState(false);
+  const [bulkProgress, setBulkProgress] =
+    useState<BulkCertificateProgress | null>(null);
+  const [bulkSummary, setBulkSummary] =
+    useState<BulkCertificateSummary | null>(null);
+  const [emailQuotaRemaining, setEmailQuotaRemaining] =
+    useState<number | null>(null);
+  const [emailQuotaError, setEmailQuotaError] = useState("");
 
   const [certificateMessages, setCertificateMessages] =
     useState<Record<string, TicketMessage>>({});
@@ -136,6 +158,32 @@ export default function EventParticipantsPanel({
     },
     [eventId],
   );
+
+  const loadEmailQuota = useCallback(async () => {
+    try {
+      const response = await fetch("/api/events/id/email-quota", {
+        cache: "no-store",
+      });
+      const data = (await response.json()) as {
+        remainingRecipients?: number;
+        error?: string;
+      };
+
+      if (!response.ok || typeof data.remainingRecipients !== "number") {
+        throw new Error(data.error || "Email quota status is unavailable.");
+      }
+
+      setEmailQuotaRemaining(data.remainingRecipients);
+      setEmailQuotaError("");
+    } catch (err) {
+      setEmailQuotaRemaining(null);
+      setEmailQuotaError(
+        err instanceof Error
+          ? err.message
+          : "Email quota status is unavailable.",
+      );
+    }
+  }, []);
 
   // Refresh only while the participant panel is open. Background requests
   // never replace the loading UI, so the list does not flicker.
@@ -225,6 +273,9 @@ export default function EventParticipantsPanel({
 
     if (nextState) {
       void loadParticipants(participants !== null);
+      if (eventStatus === "closed") {
+        void loadEmailQuota();
+      }
     }
   }
 
@@ -299,7 +350,8 @@ export default function EventParticipantsPanel({
 
   async function handleCertificateAction(
     participant: Participant,
-  ) {
+    refreshAfterAction = true,
+  ): Promise<boolean> {
     setCertificateActionLoadingId(participant.id);
 
     setCertificateMessages((current) => ({
@@ -343,7 +395,11 @@ export default function EventParticipantsPanel({
         },
       }));
 
-      await loadParticipants(true);
+      if (refreshAfterAction) {
+        await loadParticipants(true);
+      }
+
+      return true;
     } catch (err) {
       setCertificateMessages((current) => ({
         ...current,
@@ -356,7 +412,11 @@ export default function EventParticipantsPanel({
         },
       }));
 
-      await loadParticipants(true);
+      if (refreshAfterAction) {
+        await loadParticipants(true);
+      }
+
+      return false;
     } finally {
       setCertificateActionLoadingId(null);
     }
@@ -433,6 +493,73 @@ export default function EventParticipantsPanel({
   }
 
   const registrationPath = `/events/${encodeURIComponent(slug)}`;
+
+  const pendingCertificates =
+    participants?.filter(
+      (p) => p.checkedInAt && !p.certificateEmailSentAt && !p.certificateRevokedAt,
+    ) ?? [];
+
+  // Send sequentially to respect Gmail quotas and isolate individual failures.
+  async function handleSendAllCertificates() {
+    if (
+      bulkSending ||
+      certificateActionLoadingId !== null ||
+      pendingCertificates.length === 0
+    ) {
+      return;
+    }
+
+    const total = pendingCertificates.length;
+    const confirmed = window.confirm(
+      `Email certificates to ${total} checked-in participant${total === 1 ? "" : "s"}? Emails are sent one at a time. Failed deliveries remain pending and can be retried.`,
+    );
+
+    if (!confirmed) return;
+
+    setBulkSending(true);
+    setBulkSummary(null);
+    setBulkProgress({
+      completed: 0,
+      total,
+      sent: 0,
+      failed: 0,
+      currentName: pendingCertificates[0].attendeeName,
+    });
+
+    let sent = 0;
+    let failed = 0;
+
+    try {
+      for (let index = 0; index < pendingCertificates.length; index += 1) {
+        const participant = pendingCertificates[index];
+        setBulkProgress({
+          completed: index,
+          total,
+          sent,
+          failed,
+          currentName: participant.attendeeName,
+        });
+
+        const delivered = await handleCertificateAction(participant, false);
+        if (delivered) sent += 1;
+        else failed += 1;
+
+        setBulkProgress({
+          completed: index + 1,
+          total,
+          sent,
+          failed,
+          currentName: participant.attendeeName,
+        });
+      }
+
+      setBulkSummary({ total, sent, failed });
+      await Promise.all([loadParticipants(true), loadEmailQuota()]);
+    } finally {
+      setBulkSending(false);
+      setBulkProgress(null);
+    }
+  }
 
   const checkedInCount =
     participants?.filter((p) => Boolean(p.checkedInAt)).length ?? 0;
@@ -514,6 +641,73 @@ export default function EventParticipantsPanel({
           {copyMessage && (
             <p role="status" className="mt-2 text-sm text-emerald-700">
               {copyMessage}
+            </p>
+          )}
+        </div>
+      )}
+
+      {eventStatus === "closed" && pendingCertificates.length > 0 && (
+        <div className="mt-3 space-y-2">
+          <button
+            type="button"
+            onClick={() => void handleSendAllCertificates()}
+            disabled={bulkSending || certificateActionLoadingId !== null}
+            className="rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+          >
+            {bulkSending
+              ? "Sending certificates..."
+              : `Email pending certificates (${pendingCertificates.length})`}
+          </button>
+
+          {emailQuotaRemaining !== null && (
+            <p
+              role="status"
+              className={`text-xs ${emailQuotaRemaining < pendingCertificates.length ? "font-semibold text-amber-700" : "text-slate-500"}`}
+            >
+              Gmail recipients remaining today: {emailQuotaRemaining}
+              {emailQuotaRemaining < pendingCertificates.length
+                ? ". There may not be enough quota to email every pending certificate today."
+                : "."}
+            </p>
+          )}
+
+          {emailQuotaError && (
+            <p role="status" className="text-xs text-amber-700">
+              {emailQuotaError}
+            </p>
+          )}
+
+          {bulkSending && bulkProgress && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="rounded-lg border border-blue-100 bg-white p-3 text-sm text-slate-700"
+            >
+              <p className="font-semibold">
+                Sending {bulkProgress.completed + (bulkProgress.completed < bulkProgress.total ? 1 : 0)} of {bulkProgress.total}
+              </p>
+              <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100">
+                <div
+                  className="h-full rounded-full bg-blue-600 transition-all"
+                  style={{ width: `${(bulkProgress.completed / bulkProgress.total) * 100}%` }}
+                />
+              </div>
+              <p className="mt-2 text-xs text-slate-500">
+                Sent: {bulkProgress.sent} · Failed: {bulkProgress.failed}
+                {bulkProgress.currentName ? ` · Current: ${bulkProgress.currentName}` : ""}
+              </p>
+            </div>
+          )}
+
+          {bulkSummary && (
+            <p
+              role="status"
+              className={`rounded-lg p-3 text-sm ${bulkSummary.failed > 0 ? "bg-amber-50 text-amber-800" : "bg-emerald-50 text-emerald-800"}`}
+            >
+              Bulk email finished: {bulkSummary.sent} of {bulkSummary.total} sent successfully and {bulkSummary.failed} failed.
+              {bulkSummary.failed > 0
+                ? " Failed deliveries remain pending and can be retried."
+                : " All pending certificates were emailed."}
             </p>
           )}
         </div>
@@ -833,7 +1027,7 @@ export default function EventParticipantsPanel({
                               onClick={() =>
                                 void handleCertificateAction(participant)
                               }
-                              disabled={certificateLoading}
+                              disabled={certificateLoading || bulkSending}
                               className="rounded-lg bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-blue-700 disabled:opacity-50"
                             >
                               {certificateLoading
@@ -851,7 +1045,7 @@ export default function EventParticipantsPanel({
                                 onClick={() =>
                                   void handleCertificateRevocation(participant)
                                 }
-                                disabled={certificateLoading}
+                                disabled={certificateLoading || bulkSending}
                                 className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-semibold text-red-700 transition hover:bg-red-100 disabled:opacity-50"
                               >
                                 Revoke certificate

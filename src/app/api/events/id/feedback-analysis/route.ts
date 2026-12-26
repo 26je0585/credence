@@ -682,7 +682,7 @@ Return only the requested structured report.
             reasoning: {
               effort: "low",
             },
-            max_output_tokens: 2500,
+            max_output_tokens: 6000,
             input: [
               {
                 role: "system",

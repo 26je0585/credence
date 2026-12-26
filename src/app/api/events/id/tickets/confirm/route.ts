@@ -16,6 +16,7 @@ import {
   registrations,
   ticketCheckInPreviews,
 } from "@/db/schema";
+import { checkInWindowError } from "@/lib/check-in-window";
 import { getCurrentStaff } from "@/lib/staff-auth";
 import { sendParticipantCheckInEmail } from "@/lib/ticket-email";
 import { isEventNotPublishedError } from "@/lib/account-email";
@@ -70,6 +71,7 @@ export async function POST(request: NextRequest) {
         status: events.status,
         title: events.title,
         startsAt: events.startsAt,
+        endsAt: events.endsAt,
         venue: events.venue,
       })
       .from(events)
@@ -81,6 +83,12 @@ export async function POST(request: NextRequest) {
         { error: "Check-in is unavailable for this event." },
         { status: 400 },
       );
+    }
+
+    const windowError = checkInWindowError(event.startsAt, event.endsAt);
+
+    if (windowError) {
+      return NextResponse.json({ error: windowError }, { status: 400 });
     }
 
     const [assignment] = await db

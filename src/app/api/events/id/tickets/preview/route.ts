@@ -19,6 +19,7 @@ import {
   ticketCheckInPreviews,
   ticketScanAttempts,
 } from "@/db/schema";
+import { checkInWindowError } from "@/lib/check-in-window";
 import { getCurrentStaff } from "@/lib/staff-auth";
 
 export const runtime = "nodejs";
@@ -69,6 +70,8 @@ export async function POST(request: NextRequest) {
       .select({
         id: events.id,
         status: events.status,
+        startsAt: events.startsAt,
+        endsAt: events.endsAt,
       })
       .from(events)
       .where(eq(events.id, eventId))
@@ -86,6 +89,12 @@ export async function POST(request: NextRequest) {
         { error: "Check-in is unavailable for this event." },
         { status: 400 },
       );
+    }
+
+    const windowError = checkInWindowError(event.startsAt, event.endsAt);
+
+    if (windowError) {
+      return NextResponse.json({ error: windowError }, { status: 400 });
     }
 
     const [assignment] = await db

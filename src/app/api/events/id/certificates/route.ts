@@ -20,6 +20,12 @@ import {
   events,
   registrations,
 } from "@/db/schema";
+import {
+  splitTextIntoScriptRuns,
+  UnsupportedCertificateScriptError,
+  type Script,
+  type TextRun,
+} from "@/lib/certificate-text";
 import { getCurrentOrganizer } from "@/lib/auth";
 import { sendParticipantCertificateEmail } from "@/lib/ticket-email";
 
@@ -30,65 +36,11 @@ const certificateSchema = z.object({
   registrationId: z.string().uuid(),
 });
 
-type Script = "latin" | "telugu" | "devanagari";
-
-type TextRun = {
-  text: string;
-  script: Script;
-};
-
 type CertificateFonts = {
   latin: PDFFont;
   telugu: PDFFont;
   devanagari: PDFFont;
 };
-
-class UnsupportedCertificateScriptError extends Error {
-  constructor() {
-    super(
-      "Certificate text currently supports English, Telugu and Hindi. Please check the name, event title and venue.",
-    );
-    this.name = "UnsupportedCertificateScriptError";
-  }
-}
-
-function splitTextIntoScriptRuns(text: string): TextRun[] {
-  const runs: TextRun[] = [];
-
-  for (const character of Array.from(text)) {
-    const codePoint = character.codePointAt(0)!;
-
-    let script: Script;
-
-    if (
-      (codePoint >= 0x0c00 && codePoint <= 0x0c7f)
-    ) {
-      script = "telugu";
-    } else if (
-      (codePoint >= 0x0900 && codePoint <= 0x097f) ||
-      (codePoint >= 0xa8e0 && codePoint <= 0xa8ff)
-    ) {
-      script = "devanagari";
-    } else if (codePoint <= 0x00ff) {
-      script = "latin";
-    } else {
-      throw new UnsupportedCertificateScriptError();
-    }
-
-    const previous = runs[runs.length - 1];
-
-    if (previous && previous.script === script) {
-      previous.text += character;
-    } else {
-      runs.push({
-        text: character,
-        script,
-      });
-    }
-  }
-
-  return runs;
-}
 
 function getRunFont(
   script: Script,

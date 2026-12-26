@@ -53,6 +53,48 @@ function getEmailConfiguration() {
   };
 }
 
+export async function getDailyEmailQuota(): Promise<number | null> {
+  const { webhookUrl, sharedSecret } = getEmailConfiguration();
+
+  if (!webhookUrl || !sharedSecret) {
+    return null;
+  }
+
+  try {
+    const response = await fetch(webhookUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      redirect: "follow",
+      cache: "no-store",
+      body: JSON.stringify({
+        secret: sharedSecret,
+        action: "quota_status",
+      }),
+    });
+
+    if (!response.ok) return null;
+
+    const result: unknown = await response.json();
+    if (
+      typeof result !== "object" ||
+      result === null ||
+      !("success" in result) ||
+      result.success !== true ||
+      !("remainingRecipients" in result) ||
+      typeof result.remainingRecipients !== "number" ||
+      !Number.isFinite(result.remainingRecipients) ||
+      result.remainingRecipients < 0
+    ) {
+      return null;
+    }
+
+    return Math.floor(result.remainingRecipients);
+  } catch (error) {
+    console.error("Unable to retrieve Gmail daily quota:", error);
+    return null;
+  }
+}
+
 export async function sendParticipantTicketEmail(
   input: ParticipantTicketEmailInput,
 ): Promise<boolean> {
