@@ -35,7 +35,8 @@ export async function getCurrentOrganizer() {
     .where(
       and(
         eq(sessions.tokenHash, tokenHash),
-        gt(sessions.expiresAt, new Date())
+        gt(sessions.expiresAt, new Date()),
+        eq(organizers.approvalStatus, "approved"),
       )
     )
     .limit(1);

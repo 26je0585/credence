@@ -6,6 +6,7 @@ import { db } from "@/db";
 import { organizers } from "@/db/schema";
 import { isAccountEmailRoleConflict } from "@/lib/account-email";
 import { consumeRateLimit } from "@/lib/rate-limit";
+import { getConfiguredAdminEmail } from "@/lib/admin-config";
 
 // Validate the registration data
 const registerSchema = z.object({
@@ -48,6 +49,13 @@ export async function POST(request: NextRequest) {
 
   const { name, email, password } = validation.data;
   const normalizedEmail = email.toLowerCase();
+
+  if (normalizedEmail === getConfiguredAdminEmail()) {
+    return NextResponse.json(
+      { message: "This email address is reserved for administrator sign-in." },
+      { status: 409, headers: { "Cache-Control": "no-store" } },
+    );
+  }
 
   try {
     // Per-address limit: stops one client rotating email addresses.
@@ -95,6 +103,7 @@ export async function POST(request: NextRequest) {
         name,
         email: normalizedEmail,
         passwordHash,
+        approvalStatus: "pending",
       })
       .onConflictDoNothing({
         target: organizers.email,
@@ -115,7 +124,8 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(
       {
-        message: "Organizer registered successfully",
+        message: "Your organizer request has been submitted and is awaiting administrator approval.",
+        status: "pending",
         organizer: result[0],
       },
       { status: 201 }

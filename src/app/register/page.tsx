@@ -3,15 +3,13 @@
 
 import { useState, type SubmitEvent } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 
 export default function RegisterPage() {
-  const router = useRouter();
-
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [submitted, setSubmitted] = useState(false);
   const [loading, setLoading] = useState(false);
 
   async function handleRegister(event: SubmitEvent<HTMLFormElement>) {
@@ -40,7 +38,7 @@ export default function RegisterPage() {
         return;
       }
 
-      router.push("/login?registered=true");
+      setSubmitted(true);
     } catch {
       setError("Unable to connect to the server. Please try again.");
     } finally {
@@ -50,6 +48,23 @@ export default function RegisterPage() {
 
   const inputClassName =
     "w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-900 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
+
+  if (submitted) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12">
+        <section className="w-full max-w-lg rounded-3xl border border-slate-200 bg-white p-8 text-center shadow-lg sm:p-10">
+          <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-emerald-100 text-2xl font-bold text-emerald-700">✓</div>
+          <p className="mt-6 text-xs font-bold tracking-[0.2em] text-blue-700">CREDENCE · ORGANIZER ACCESS</p>
+          <h1 className="mt-3 text-3xl font-bold text-slate-900">Request submitted</h1>
+          <p className="mt-4 text-sm leading-7 text-slate-600">
+            Your organizer account request is waiting for administrator approval. You can sign in after it has been approved. Participant event registration remains public and does not require organizer approval.
+          </p>
+          <Link href="/login" className="mt-7 inline-flex rounded-xl bg-blue-600 px-6 py-3 font-semibold text-white transition hover:bg-blue-700">Go to organizer sign in</Link>
+          <Link href="/" className="mt-5 block text-sm text-slate-500 hover:text-blue-600">Back to homepage</Link>
+        </section>
+      </main>
+    );
+  }
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12">
@@ -67,7 +82,7 @@ export default function RegisterPage() {
         </h1>
 
         <p className="mt-2 text-sm text-slate-500">
-          Register to manage your college events with Credence.
+          Submit a request to manage events. Administrator approval is required before organizer access is enabled.
         </p>
 
         <form onSubmit={handleRegister} className="mt-8 space-y-5">
@@ -151,7 +166,7 @@ export default function RegisterPage() {
             disabled={loading}
             className="w-full rounded-xl bg-blue-600 px-4 py-3 font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {loading ? "Creating account..." : "Create account"}
+            {loading ? "Submitting request..." : "Submit organizer request"}
           </button>
 
         </form>

@@ -108,9 +108,11 @@ export default function EventParticipantsPanel({
   async function handleCopyLink() {
     setCopyMessage("");
 
+    const publicOrigin =
+      process.env.NEXT_PUBLIC_CREDENCE_APP_URL || "https://credence-psi.vercel.app";
     const registrationUrl = new URL(
       `/events/${encodeURIComponent(slug)}`,
-      window.location.origin,
+      publicOrigin,
     ).toString();
 
     try {
@@ -625,7 +627,10 @@ export default function EventParticipantsPanel({
               id={`registration-link-${eventId}`}
               type="text"
               readOnly
-              value={registrationPath}
+              value={new URL(
+                registrationPath,
+                process.env.NEXT_PUBLIC_CREDENCE_APP_URL || "https://credence-psi.vercel.app",
+              ).toString()}
               className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm text-slate-700 outline-none"
             />
 

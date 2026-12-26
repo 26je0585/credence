@@ -7,6 +7,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { organizers, sessions } from "@/db/schema";
 import { clearRateLimit, consumeRateLimit } from "@/lib/rate-limit";
+import { organizerApprovalMessage } from "@/lib/organizer-approval";
 import {
   SESSION_COOKIE_NAME,
   SESSION_DURATION_SECONDS,
@@ -103,7 +104,18 @@ export async function POST(request: NextRequest) {
     if (!passwordMatches) {
       return NextResponse.json(
         { message: "Invalid email or password" },
-        { status: 401 }
+        { status: 401, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
+    const approvalMessage = organizerApprovalMessage(organizer.approvalStatus);
+    if (approvalMessage) {
+      return NextResponse.json(
+        {
+          code: `ORGANIZER_${organizer.approvalStatus.toUpperCase()}`,
+          message: approvalMessage,
+        },
+        { status: 403, headers: { "Cache-Control": "no-store" } },
       );
     }
 

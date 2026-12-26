@@ -25,6 +25,11 @@ export const participantTypeEnum = pgEnum("participant_type", [
   "external",
 ]);
 
+export const organizerApprovalStatusEnum = pgEnum(
+  "organizer_approval_status",
+  ["pending", "approved", "rejected"],
+);
+
 export type FeedbackEvidence = {
   feedbackNumber: number;
   quote: string;
@@ -57,15 +62,28 @@ export type EventFeedbackReport = {
   actionItems: FeedbackAction[];
 };
 
-export const organizers = pgTable("organizers", {
-  id: uuid("id").defaultRandom().primaryKey(),
-  name: varchar("name", { length: 120 }).notNull(),
-  email: varchar("email", { length: 255 }).notNull().unique(),
-  passwordHash: text("password_hash").notNull(),
-  createdAt: timestamp("created_at", { withTimezone: true })
-    .defaultNow()
-    .notNull(),
-});
+export const organizers = pgTable(
+  "organizers",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    name: varchar("name", { length: 120 }).notNull(),
+    email: varchar("email", { length: 255 }).notNull().unique(),
+    passwordHash: text("password_hash").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    approvalStatus: organizerApprovalStatusEnum("approval_status")
+      .default("pending")
+      .notNull(),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("organizers_approval_status_created_at_idx").on(
+      table.approvalStatus,
+      table.createdAt.desc(),
+    ),
+  ],
+);
 
 export const accountEmailRegistry = pgTable(
   "account_email_registry",
@@ -377,6 +395,35 @@ export const sessions = pgTable(
   (table) => [
     index("sessions_organizer_id_idx").on(table.organizerId),
     index("sessions_expires_at_idx").on(table.expiresAt),
+  ],
+);
+
+// One administrator identity is configured through server-only environment
+// variables. A fixed primary key guarantees that only one active admin session
+// can exist at a time, even if two sign-in requests arrive close together.
+export const adminSessions = pgTable(
+  "admin_sessions",
+  {
+    id: uuid("id").primaryKey(),
+
+    tokenHash: varchar("token_hash", { length: 64 }).notNull().unique(),
+
+    credentialFingerprint: varchar("credential_fingerprint", {
+      length: 64,
+    }).notNull(),
+
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    index("admin_sessions_expires_at_idx").on(table.expiresAt),
+    check(
+      "admin_sessions_singleton_id_check",
+      sql`${table.id} = '00000000-0000-4000-8000-000000000001'::uuid`,
+    ),
   ],
 );
 

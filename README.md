@@ -123,3 +123,39 @@ permissions, Neon concurrency, or the full event lifecycle in a browser.
 - Follow `docs/RELEASE-VERIFICATION.md` on a dedicated Neon test branch before production release.
 
 After changing `google-apps-script/Code.gs`, deploy a new version of the Apps Script web app. A Git push does not deploy Apps Script code.
+
+
+## Single-administrator organizer approval
+
+Credence has one administrator identity, configured only through the server-side environment variables `CREDENCE_ADMIN_EMAIL` and `CREDENCE_ADMIN_PASSWORD_HASH`. There is no administrator registration route, and the browser cannot grant itself administrator privileges.
+
+- Open `/admin/login` to sign in to the private administrator workspace.
+- New organizer registrations are created as `pending` and cannot sign in or call organizer APIs until approved.
+- The administrator reviews requests at `/admin`; the dashboard checks for new requests every 30 seconds and shows an in-page notice. No organizer-approval email or external notification is sent.
+- Existing organizer accounts are migrated as `approved` so existing event ownership is preserved.
+- Public participant event registration and invited staff access remain separate from organizer approval.
+
+### Configure the administrator
+
+Generate a bcrypt password hash on your own computer without putting the plain password in a command or sharing it in chat. From the project folder, use PowerShell:
+
+```powershell
+$secure = Read-Host "Choose your administrator password" -AsSecureString
+$ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+try {
+    $env:CREDENCE_ADMIN_SETUP_PASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
+    node .\scripts\hash-admin-password.mjs
+}
+finally {
+    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
+    Remove-Item Env:CREDENCE_ADMIN_SETUP_PASSWORD -ErrorAction SilentlyContinue
+}
+```
+
+Copy the bcrypt hash printed by the script into the server-side `CREDENCE_ADMIN_PASSWORD_HASH` variable. Set `CREDENCE_ADMIN_EMAIL` to your own administrator email. Add both variables to the local `.env.local` file for local testing and to the Vercel Production environment for the deployed app. Do not commit either value. Changing either configured credential invalidates the current administrator session.
+
+The admin session is stored as a hash in the database, uses an HTTP-only cookie, expires after eight hours, and has one fixed database session row so a second sign-in replaces the earlier active admin session. Apply migration `0016_organizer_approval_and_single_admin.sql` to the database before deploying this feature. The migration preserves all existing organizer accounts as approved and gives new accounts the pending status. Do not run it against production until you have reviewed the migration and chosen the deployment window.
+
+### Public participant links
+
+The organizer dashboard uses `NEXT_PUBLIC_CREDENCE_APP_URL` for displayed/copied participant links, with `https://credence-psi.vercel.app` as the fallback. This keeps participant links on the public website even when the organizer dashboard is running locally with `npm run dev`.
