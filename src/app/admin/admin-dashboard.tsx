@@ -26,7 +26,7 @@ export default function AdminDashboard({ administratorEmail }: { administratorEm
   const previousPendingCount = useRef<number | null>(null);
 
   const loadRequests = useCallback(async (showLoader = false) => {
-    if (showLoader) setLoading(true);
+    // Initial loading is already true; avoid a synchronous state update from the effect.
     try {
       const response = await fetch("/api/admin/organizers", { cache: "no-store" });
       const result = await response.json();
@@ -52,25 +52,14 @@ export default function AdminDashboard({ administratorEmail }: { administratorEm
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Unable to load requests.");
     } finally {
-      setLoading(false);
+      if (showLoader) setLoading(false);
     }
   }, [router]);
 
   useEffect(() => {
-    // Start the first request from a timer callback. This keeps state updates
-    // out of the synchronous effect body while preserving the initial loader.
-    const initialLoad = window.setTimeout(() => {
-      void loadRequests(false);
-    }, 0);
-
-    const interval = window.setInterval(() => {
-      void loadRequests(false);
-    }, 30000);
-
-    return () => {
-      window.clearTimeout(initialLoad);
-      window.clearInterval(interval);
-    };
+    void loadRequests(true);
+    const interval = window.setInterval(() => void loadRequests(false), 30000);
+    return () => window.clearInterval(interval);
   }, [loadRequests]);
 
   async function decide(request: OrganizerRequest, decision: "approve" | "reject") {
