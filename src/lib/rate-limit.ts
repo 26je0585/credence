@@ -1,8 +1,8 @@
-import { createHash } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 
 import { db } from "@/db";
 import { authRateLimits } from "@/db/schema";
+import { createRateLimitKey } from "@/lib/rate-limit-key";
 
 export type RateLimitResult = {
   allowed: boolean;
@@ -10,38 +10,6 @@ export type RateLimitResult = {
   remaining: number;
   retryAfterSeconds: number;
 };
-
-function getClientAddress(request: Request) {
-  const directAddress =
-    request.headers.get("x-real-ip") ||
-    request.headers.get("cf-connecting-ip");
-
-  if (directAddress) {
-    return directAddress.trim();
-  }
-
-  const forwardedAddress =
-    request.headers
-      .get("x-forwarded-for")
-      ?.split(",")[0]
-      ?.trim();
-
-  return forwardedAddress || "unknown";
-}
-
-function createRateLimitKey(
-  request: Request,
-  scope: string,
-  identity: string,
-) {
-  const clientAddress = getClientAddress(request);
-
-  return createHash("sha256")
-    .update(
-      `${scope}\u0000${identity.trim().toLowerCase()}\u0000${clientAddress}`,
-    )
-    .digest("hex");
-}
 
 export async function consumeRateLimit(
   request: Request,
@@ -92,9 +60,7 @@ export async function consumeRateLimit(
   }
 
   const attempts = Number(record.attempts);
-  const resetAt =
-    record.windowStartedAt.getTime() + windowMs;
-
+  const resetAt = record.windowStartedAt.getTime() + windowMs;
   const retryAfterSeconds = Math.max(
     1,
     Math.ceil((resetAt - Date.now()) / 1000),
@@ -120,9 +86,7 @@ export async function clearRateLimit(
     .where(eq(authRateLimits.key, key));
 }
 
-export function rateLimitResponse(
-  retryAfterSeconds: number,
-) {
+export function rateLimitResponse(retryAfterSeconds: number) {
   return new Response(
     JSON.stringify({
       error: "Too many attempts. Please try again later.",

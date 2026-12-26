@@ -5,6 +5,7 @@ import vm from "node:vm";
 
 import { splitTextIntoScriptRuns } from "../src/lib/certificate-text.ts";
 import { checkInWindowError } from "../src/lib/check-in-window.ts";
+import { createRateLimitKey } from "../src/lib/rate-limit-key.ts";
 
 test("certificate text accepts common punctuation and Indic joiners", () => {
   assert.doesNotThrow(() => splitTextIntoScriptRuns("Founder\u2019s Day \u2013 \u201C2026\u201D\u2026"));
@@ -21,6 +22,78 @@ test("check-in is limited to the event window", () => {
   assert.equal(at("2026-12-28T08:00:00Z"), null);
   assert.equal(at("2026-12-28T14:00:00Z"), null);
   assert.match(at("2026-12-28T14:01:00Z")!, /closed/);
+});
+
+test("rate limits use independent account and client-address keys", () => {
+  const requestFromFirstAddress = new Request("https://credence.test/login", {
+    headers: { "x-forwarded-for": "203.0.113.10" },
+  });
+  const requestFromSecondAddress = new Request("https://credence.test/login", {
+    headers: { "x-forwarded-for": "203.0.113.20" },
+  });
+
+  const accountKeyFromFirstAddress = createRateLimitKey(
+    requestFromFirstAddress,
+    "organizer-login",
+    "Person@Example.com",
+  );
+  const accountKeyFromSecondAddress = createRateLimitKey(
+    requestFromSecondAddress,
+    "organizer-login",
+    "person@example.com",
+  );
+
+  assert.equal(
+    accountKeyFromFirstAddress,
+    accountKeyFromSecondAddress,
+    "the same account must share one counter across different IP addresses",
+  );
+
+  const addressKeyForFirstAccount = createRateLimitKey(
+    requestFromFirstAddress,
+    "organizer-login-address",
+    "person@example.com",
+  );
+  const addressKeyForSecondAccount = createRateLimitKey(
+    requestFromFirstAddress,
+    "organizer-login-address",
+    "another@example.com",
+  );
+  const addressKeyFromSecondAddress = createRateLimitKey(
+    requestFromSecondAddress,
+    "organizer-login-address",
+    "person@example.com",
+  );
+
+  assert.equal(
+    addressKeyForFirstAccount,
+    addressKeyForSecondAccount,
+    "the IP counter must be shared by accounts using the same address",
+  );
+  assert.notEqual(
+    addressKeyForFirstAccount,
+    addressKeyFromSecondAddress,
+    "different IP addresses must have separate address counters",
+  );
+});
+
+test("admin dashboard keeps the refresh indicator separate from initial loading", async () => {
+  const dashboard = await readFile("src/app/admin/admin-dashboard.tsx", "utf8");
+
+  assert.match(dashboard, /const \[refreshing, setRefreshing\] = useState\(false\)/);
+  assert.match(dashboard, /async function refreshRequests\(\)/);
+  assert.match(dashboard, /setRefreshing\(true\)[\s\S]*?await loadRequests\(\)[\s\S]*?setRefreshing\(false\)/);
+  assert.match(dashboard, /disabled=\{loading \|\| refreshing\}/);
+  assert.match(dashboard, /Refreshing\.\.\./);
+});
+
+test("release checklist includes organizer approval and the latest migration", async () => {
+  const checklist = await readFile("docs/RELEASE-VERIFICATION.md", "utf8");
+
+  assert.match(checklist, /migrations through `0016`/);
+  assert.match(checklist, /0016_organizer_approval_and_single_admin\.sql/);
+  assert.match(checklist, /existing organizer accounts remain approved/i);
+  assert.match(checklist, /pending until the administrator approves/i);
 });
 
 test("ticket email escapes HTML but not the subject or plain text", async () => {
@@ -41,7 +114,6 @@ test("ticket email escapes HTML but not the subject or plain text", async () => 
   assert.ok(email.htmlBody.includes("Founder&#39;s &lt;Day&gt;"));
   assert.ok(!email.htmlBody.includes("<Day>"));
 });
-
 
 test("Apps Script exposes remaining daily quota only after shared-secret validation", async () => {
   const source = await readFile("google-apps-script/Code.gs", "utf8");
@@ -107,7 +179,6 @@ test("event integrity migration enforces event date ordering", async () => {
   assert.match(sql, /registration_deadline < starts_at/);
   assert.equal((sql.match(/CHECK \([^;]+\) NOT VALID;/g) || []).length, 2);
 });
-
 
 test("Apps Script sends through MailApp after checking daily quota", async () => {
   const source = await readFile("google-apps-script/Code.gs", "utf8");

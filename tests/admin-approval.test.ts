@@ -51,7 +51,7 @@ test("administrator dashboard polls for new requests and announces them in-page"
   const dashboard = await read("src/app/admin/admin-dashboard.tsx");
   assert.match(dashboard, /setInterval[\s\S]*?30000/);
   assert.match(dashboard, /new organizer approval request has arrived/i);
-  assert.match(dashboard, /role="status" aria-live="polite"/);
+  assert.match(dashboard, /role="status"\s+aria-live="polite"/);
 });
 
 test("administrator identity is server-configured with one fixed session row", async () => {
