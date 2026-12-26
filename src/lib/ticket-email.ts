@@ -1,3 +1,4 @@
+import { logSafeError } from "@/lib/safe-logger";
 
 import QRCode from "qrcode";
 
@@ -90,7 +91,7 @@ export async function getDailyEmailQuota(): Promise<number | null> {
 
     return Math.floor(result.remainingRecipients);
   } catch (error) {
-    console.error("Unable to retrieve Gmail daily quota:", error);
+    logSafeError("Unable to retrieve Gmail daily quota", error);
     return null;
   }
 }
@@ -147,7 +148,7 @@ export async function sendParticipantTicketEmail(
       isEmailServiceSuccessful(responseText)
     );
   } catch (error) {
-    console.error("Participant ticket email failed:", error);
+    logSafeError("Participant ticket email failed", error);
     return false;
   }
 }
@@ -202,7 +203,7 @@ export async function sendParticipantCheckInEmail(
       isEmailServiceSuccessful(responseText)
     );
   } catch (error) {
-    console.error("Check-in confirmation email failed:", error);
+    logSafeError("Check-in confirmation email failed", error);
     return false;
   }
 }
@@ -252,7 +253,7 @@ export async function sendParticipantCertificateEmail(
       isEmailServiceSuccessful(responseText)
     );
   } catch (error) {
-    console.error("Certificate email failed:", error);
+    logSafeError("Certificate email failed", error);
     return false;
   }
 }

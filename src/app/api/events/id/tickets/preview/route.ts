@@ -1,3 +1,4 @@
+import { logSafeError } from "@/lib/safe-logger";
 
 import { NextRequest, NextResponse } from "next/server";
 import {
@@ -239,7 +240,7 @@ export async function POST(request: NextRequest) {
       },
     );
   } catch (error) {
-    console.error("Ticket preview error:", error);
+    logSafeError("Ticket preview error", error);
 
     return NextResponse.json(
       { error: "Unable to verify this ticket." },

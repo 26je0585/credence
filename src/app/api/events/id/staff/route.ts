@@ -1,3 +1,4 @@
+import { logSafeError } from "@/lib/safe-logger";
 import { NextRequest, NextResponse } from "next/server";
 import {
   and,
@@ -204,7 +205,7 @@ export async function GET(request: NextRequest) {
       },
     );
   } catch (error) {
-    console.error("List event staff error:", error);
+    logSafeError("List event staff error", error);
 
     return NextResponse.json(
       { error: "Unable to retrieve event staff." },
@@ -487,7 +488,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    console.error("Invite event staff error:", error);
+    logSafeError("Invite event staff error", error);
 
     return NextResponse.json(
       { error: "Unable to invite staff. Please try again." },
@@ -630,7 +631,7 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    console.error("Update event staff error:", error);
+    logSafeError("Update event staff error", error);
 
     return NextResponse.json(
       { error: "Unable to update staff access." },
@@ -745,7 +746,7 @@ export async function DELETE(request: NextRequest) {
       staff: removedAssignment,
     });
   } catch (error) {
-    console.error("Remove event staff error:", error);
+    logSafeError("Remove event staff error", error);
 
     return NextResponse.json(
       { error: "Unable to remove staff access from this event." },

@@ -1,3 +1,4 @@
+import { logSafeError } from "@/lib/safe-logger";
 import { NextResponse } from "next/server";
 import { getCurrentOrganizer } from "@/lib/auth";
 
@@ -17,7 +18,7 @@ export async function GET() {
       organizer,
     });
   } catch (error) {
-    console.error("Session check error:", error);
+    logSafeError("Session check error", error);
 
     return NextResponse.json(
       { message: "Could not verify session" },

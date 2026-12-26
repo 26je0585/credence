@@ -1,3 +1,4 @@
+import { logSafeError } from "@/lib/safe-logger";
 import { NextRequest, NextResponse } from "next/server";
 import { createHash } from "node:crypto";
 import { hash } from "bcryptjs";
@@ -134,7 +135,7 @@ export async function POST(request: NextRequest) {
         );
 
       default:
-        console.error("Unexpected invitation acceptance outcome:", outcome);
+        logSafeError("Unexpected invitation acceptance outcome", new Error("Unexpected outcome"));
         return NextResponse.json(
           { error: "Unable to complete registration. Please try again." },
           { status: 500 },
@@ -151,7 +152,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    console.error("Accept staff invitation error:", error);
+    logSafeError("Accept staff invitation error", error);
 
     return NextResponse.json(
       {

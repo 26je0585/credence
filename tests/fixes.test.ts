@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
 import test from "node:test";
 import vm from "node:vm";
 
 import { splitTextIntoScriptRuns } from "../src/lib/certificate-text.ts";
 import { checkInWindowError } from "../src/lib/check-in-window.ts";
 import { createRateLimitKey } from "../src/lib/rate-limit-key.ts";
+import { createSafeErrorLogEntry } from "../src/lib/safe-logger.ts";
 
 test("certificate text accepts common punctuation and Indic joiners", () => {
   assert.doesNotThrow(() => splitTextIntoScriptRuns("Founder\u2019s Day \u2013 \u201C2026\u201D\u2026"));
@@ -213,4 +215,91 @@ test("Apps Script sends through MailApp after checking daily quota", async () =>
   assert.equal(body.success, true);
   assert.equal(body.remainingRecipients, 7);
   assert.equal(sendCount, 1);
+});
+
+
+test("failed-login counters are scoped to account and address", () => {
+  const firstAddress = new Request("https://credence.test/login", {
+    headers: { "x-forwarded-for": "203.0.113.10" },
+  });
+  const secondAddress = new Request("https://credence.test/login", {
+    headers: { "x-forwarded-for": "203.0.113.20" },
+  });
+
+  const firstAccountKey = createRateLimitKey(firstAddress, "admin-login-failure", "admin@example.com");
+  const sameAccountSameAddress = createRateLimitKey(firstAddress, "admin-login-failure", "ADMIN@example.com");
+  const sameAccountOtherAddress = createRateLimitKey(secondAddress, "admin-login-failure", "admin@example.com");
+  const otherAccountSameAddress = createRateLimitKey(firstAddress, "admin-login-failure", "other@example.com");
+
+  assert.equal(firstAccountKey, sameAccountSameAddress);
+  assert.notEqual(firstAccountKey, sameAccountOtherAddress);
+  assert.notEqual(firstAccountKey, otherAccountSameAddress);
+
+  const firstIpKey = createRateLimitKey(firstAddress, "admin-login-failure-address", "admin@example.com");
+  const otherAccountSameIpKey = createRateLimitKey(firstAddress, "admin-login-failure-address", "other@example.com");
+  const secondIpKey = createRateLimitKey(secondAddress, "admin-login-failure-address", "admin@example.com");
+  assert.equal(firstIpKey, otherAccountSameIpKey);
+  assert.notEqual(firstIpKey, secondIpKey);
+});
+
+test("safe error log entries exclude exception messages and stacks", () => {
+  const error = new Error("email=private@example.com passwordHash=secret sessionToken=secret");
+  error.stack = "stack with private@example.com and secret values";
+  const entry = createSafeErrorLogEntry("Administrator login error", error, "test-correlation-id");
+
+  assert.deepEqual(entry, {
+    context: "Administrator login error",
+    correlationId: "test-correlation-id",
+    errorType: "Error",
+  });
+  assert.doesNotMatch(JSON.stringify(entry), /private@example\.com|passwordHash|sessionToken|secret/);
+});
+
+test("all login routes count failed attempts only", async () => {
+  const loginFiles = [
+    "src/app/api/admin/login/route.ts",
+    "src/app/api/auth/login/route.ts",
+    "src/app/api/staff/login/route.ts",
+  ];
+  for (const path of loginFiles) {
+    const source = await readFile(path, "utf8");
+    assert.match(source, /checkFailedLoginRateLimit/);
+    assert.match(source, /recordFailedLoginAttempt/);
+    assert.match(source, /clearFailedLoginAttempts/);
+    assert.doesNotMatch(source, /consumeRateLimit|clearRateLimit/);
+    const authCheckStart = path.includes("/api/admin/")
+      ? source.indexOf("const passwordMatches")
+      : path.includes("/api/staff/")
+        ? Math.max(source.indexOf("const [staff]"), source.indexOf("const result"))
+        : source.indexOf("const result");
+    const loginLimitCalls = [...source.matchAll(/const loginLimit = await checkFailedLoginRateLimit/g)]
+      .map((match) => match.index ?? -1);
+    assert.ok(authCheckStart >= 0);
+    assert.ok(loginLimitCalls.length >= 1);
+    assert.ok(loginLimitCalls.every((position) => position > authCheckStart),
+      "rate-limit database reads must happen only after credentials have failed");
+    assert.doesNotMatch(source.slice(0, authCheckStart), /const (?:loginLimit|failedAttempt) = await (?:checkFailedLoginRateLimit|recordFailedLoginAttempt)/);
+  }
+});
+
+async function collectTestSourceFiles(directory: string): Promise<string[]> {
+  const entries = await readdir(directory, { withFileTypes: true });
+  const nested = await Promise.all(entries.map(async (entry) => {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) return collectTestSourceFiles(path);
+    return /\.(?:ts|tsx|js|jsx)$/.test(entry.name) ? [path] : [];
+  }));
+  return nested.flat();
+}
+
+test("server TypeScript code does not log raw caught exceptions", async () => {
+  const sourceFiles = await collectTestSourceFiles("src");
+  const rawExceptionLog = /console\.error\(\s*["'][^"']+["']\s*,\s*(?:error|outcome)\s*\)/;
+  for (const path of sourceFiles) {
+    const source = await readFile(path, "utf8");
+    assert.doesNotMatch(source, rawExceptionLog, path + " must not log raw exception or outcome objects");
+  }
+
+  const emailScript = await readFile("google-apps-script/Code.gs", "utf8");
+  assert.doesNotMatch(emailScript, /console\.error\([^;]*,\s*error\s*\)/);
 });

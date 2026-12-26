@@ -1,3 +1,4 @@
+import { logSafeError } from "@/lib/safe-logger";
 import { NextRequest, NextResponse } from "next/server";
 import { compare } from "bcryptjs";
 import { randomBytes, createHash } from "node:crypto";
@@ -5,7 +6,11 @@ import { z } from "zod";
 
 import { db } from "@/db";
 import { adminSessions } from "@/db/schema";
-import { clearRateLimit, consumeRateLimit } from "@/lib/rate-limit";
+import {
+  checkFailedLoginRateLimit,
+  clearFailedLoginAttempts,
+  recordFailedLoginAttempt,
+} from "@/lib/rate-limit";
 import { getAdminCredentialConfig } from "@/lib/admin-config";
 import {
   ADMIN_COOKIE_NAME,
@@ -19,6 +24,19 @@ const loginSchema = z.object({
 });
 
 const NO_STORE = { "Cache-Control": "no-store" };
+
+function tooManyFailedSignInAttempts(retryAfterSeconds: number) {
+  return NextResponse.json(
+    { message: "Too many failed administrator sign-in attempts. Please try again later.", retryAfterSeconds },
+    {
+      status: 429,
+      headers: {
+        "Retry-After": String(retryAfterSeconds),
+        "Cache-Control": "no-store",
+      },
+    },
+  );
+}
 
 export async function POST(request: NextRequest) {
   let body: unknown;
@@ -48,29 +66,42 @@ export async function POST(request: NextRequest) {
     .digest("hex");
 
   try {
-    const ipLimit = await consumeRateLimit(request, "admin-login-address", "all", 40, 15 * 60 * 1000);
-    const accountLimit = ipLimit.allowed
-      ? await consumeRateLimit(request, "admin-login", config.email, 5, 15 * 60 * 1000)
-      : ipLimit;
-
-    if (!accountLimit.allowed) {
-      return NextResponse.json(
-        { message: "Too many administrator sign-in attempts. Please try again later." },
-        {
-          status: 429,
-          headers: { ...NO_STORE, "Retry-After": String(accountLimit.retryAfterSeconds) },
-        },
-      );
-    }
 
     // Run bcrypt even for an incorrect email so the response does not reveal
     // whether the configured administrator email is correct.
     const passwordMatches = await compare(validation.data.password, config.passwordHash);
     if (email !== config.email || !passwordMatches) {
+      const accountIdentityForLimit = email === config.email ? config.email : null;
+      const loginLimit = await checkFailedLoginRateLimit(
+        request,
+        "admin-login",
+        accountIdentityForLimit,
+        5,
+        40,
+        15 * 60 * 1000,
+      );
+
+      if (!loginLimit.allowed) {
+        return tooManyFailedSignInAttempts(loginLimit.retryAfterSeconds);
+      }
+
+      const failedAttempt = await recordFailedLoginAttempt(
+        request,
+        "admin-login",
+        accountIdentityForLimit,
+        5,
+        40,
+        15 * 60 * 1000,
+      );
+
+      if (!failedAttempt.allowed) {
+        return tooManyFailedSignInAttempts(failedAttempt.retryAfterSeconds);
+      }
+
       return NextResponse.json({ message: "Invalid administrator email or password." }, { status: 401, headers: NO_STORE });
     }
 
-    await clearRateLimit(request, "admin-login", config.email);
+    await clearFailedLoginAttempts(request, "admin-login", config.email);
 
     const sessionToken = randomBytes(32).toString("hex");
     const tokenHash = createHash("sha256").update(sessionToken).digest("hex");
@@ -113,7 +144,7 @@ export async function POST(request: NextRequest) {
 
     return response;
   } catch (error) {
-    console.error("Administrator login error:", error);
+    logSafeError("Administrator login error", error);
     return NextResponse.json({ message: "Administrator sign-in failed. Please try again." }, { status: 500, headers: NO_STORE });
   }
 }

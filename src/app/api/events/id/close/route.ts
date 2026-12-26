@@ -1,3 +1,4 @@
+import { logSafeError } from "@/lib/safe-logger";
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq, exists, isNull } from "drizzle-orm";
 
@@ -122,7 +123,7 @@ export async function POST(request: NextRequest) {
       { status: 200 },
     );
   } catch (error) {
-    console.error("Close event error:", error);
+    logSafeError("Close event error", error);
 
     return NextResponse.json(
       { error: "Failed to close event" },

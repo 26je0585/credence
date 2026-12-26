@@ -1,3 +1,4 @@
+import { logSafeError } from "@/lib/safe-logger";
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { createHash } from "node:crypto";
@@ -29,7 +30,7 @@ export async function POST() {
       message: "Logged out successfully",
     });
   } catch (error) {
-    console.error("Logout error:", error);
+    logSafeError("Logout error", error);
 
     response = NextResponse.json(
       { message: "Logout failed. Please try again." },

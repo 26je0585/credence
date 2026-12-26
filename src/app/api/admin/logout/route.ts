@@ -1,3 +1,4 @@
+import { logSafeError } from "@/lib/safe-logger";
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { and, eq } from "drizzle-orm";
@@ -30,7 +31,7 @@ export async function POST() {
         );
     }
   } catch (error) {
-    console.error("Administrator logout error:", error);
+    logSafeError("Administrator logout error", error);
     return NextResponse.json(
       { message: "Could not complete administrator sign-out." },
       { status: 500, headers: { "Cache-Control": "no-store" } },

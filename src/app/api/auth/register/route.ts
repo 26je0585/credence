@@ -1,3 +1,4 @@
+import { logSafeError } from "@/lib/safe-logger";
 
 import { NextRequest, NextResponse } from "next/server";
 import { hash } from "bcryptjs";
@@ -141,7 +142,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    console.error("Registration error:", error);
+    logSafeError("Registration error", error);
 
     return NextResponse.json(
       { message: "Registration failed. Please try again." },

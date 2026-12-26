@@ -1,3 +1,4 @@
+import { logSafeError } from "@/lib/safe-logger";
 
 import { NextRequest, NextResponse } from "next/server";
 import { compare } from "bcryptjs";
@@ -7,7 +8,11 @@ import { eq } from "drizzle-orm";
 
 import { db } from "@/db";
 import { staffAccounts, staffSessions } from "@/db/schema";
-import { clearRateLimit, consumeRateLimit } from "@/lib/rate-limit";
+import {
+  checkFailedLoginRateLimit,
+  clearFailedLoginAttempts,
+  recordFailedLoginAttempt,
+} from "@/lib/rate-limit";
 import {
   STAFF_SESSION_COOKIE_NAME,
   STAFF_SESSION_DURATION_SECONDS,
@@ -17,6 +22,19 @@ const loginSchema = z.object({
   email: z.string().trim().email().max(255),
   password: z.string().min(1),
 });
+
+function tooManyFailedSignInAttempts(retryAfterSeconds: number) {
+  return NextResponse.json(
+    { message: "Too many failed sign-in attempts. Please try again later.", retryAfterSeconds },
+    {
+      status: 429,
+      headers: {
+        "Retry-After": String(retryAfterSeconds),
+        "Cache-Control": "no-store",
+      },
+    },
+  );
+}
 
 export async function POST(request: NextRequest) {
   let body: unknown;
@@ -43,40 +61,6 @@ export async function POST(request: NextRequest) {
   const normalizedEmail = email.toLowerCase();
 
   try {
-    // Per-address limit: stops one client rotating email addresses.
-    const addressLimit = await consumeRateLimit(
-      request,
-      "staff-login-address",
-      "all",
-      300,
-      15 * 60 * 1000,
-    );
-
-    const rateLimit = addressLimit.allowed
-      ? await consumeRateLimit(
-        request,
-        "staff-login",
-        normalizedEmail,
-        5,
-        15 * 60 * 1000,
-      )
-      : addressLimit;
-
-    if (!rateLimit.allowed) {
-      return NextResponse.json(
-        {
-          message: "Too many sign-in attempts. Please try again later.",
-          retryAfterSeconds: rateLimit.retryAfterSeconds,
-        },
-        {
-          status: 429,
-          headers: {
-            "Retry-After": String(rateLimit.retryAfterSeconds),
-            "Cache-Control": "no-store",
-          },
-        },
-      );
-    }
 
     const [staff] = await db
       .select()
@@ -85,9 +69,35 @@ export async function POST(request: NextRequest) {
       .limit(1);
 
     if (!staff) {
+      const loginLimit = await checkFailedLoginRateLimit(
+        request,
+        "staff-login",
+        normalizedEmail,
+        5,
+        300,
+        15 * 60 * 1000,
+      );
+
+      if (!loginLimit.allowed) {
+        return tooManyFailedSignInAttempts(loginLimit.retryAfterSeconds);
+      }
+
+      const failedAttempt = await recordFailedLoginAttempt(
+        request,
+        "staff-login",
+        normalizedEmail,
+        5,
+        300,
+        15 * 60 * 1000,
+      );
+
+      if (!failedAttempt.allowed) {
+        return tooManyFailedSignInAttempts(failedAttempt.retryAfterSeconds);
+      }
+
       return NextResponse.json(
         { message: "Invalid email or password." },
-        { status: 401 }
+        { status: 401, headers: { "Cache-Control": "no-store" } },
       );
     }
 
@@ -97,13 +107,39 @@ export async function POST(request: NextRequest) {
     );
 
     if (!passwordMatches) {
+      const loginLimit = await checkFailedLoginRateLimit(
+        request,
+        "staff-login",
+        normalizedEmail,
+        5,
+        300,
+        15 * 60 * 1000,
+      );
+
+      if (!loginLimit.allowed) {
+        return tooManyFailedSignInAttempts(loginLimit.retryAfterSeconds);
+      }
+
+      const failedAttempt = await recordFailedLoginAttempt(
+        request,
+        "staff-login",
+        normalizedEmail,
+        5,
+        300,
+        15 * 60 * 1000,
+      );
+
+      if (!failedAttempt.allowed) {
+        return tooManyFailedSignInAttempts(failedAttempt.retryAfterSeconds);
+      }
+
       return NextResponse.json(
         { message: "Invalid email or password." },
-        { status: 401 }
+        { status: 401, headers: { "Cache-Control": "no-store" } },
       );
     }
 
-    await clearRateLimit(request, "staff-login", normalizedEmail);
+    await clearFailedLoginAttempts(request, "staff-login", normalizedEmail);
 
     const sessionToken = randomBytes(32).toString("hex");
 
@@ -146,7 +182,7 @@ export async function POST(request: NextRequest) {
 
     return response;
   } catch (error) {
-    console.error("Staff login error:", error);
+    logSafeError("Staff login error", error);
 
     return NextResponse.json(
       { message: "Login failed. Please try again." },

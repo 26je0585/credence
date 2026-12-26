@@ -102,3 +102,104 @@ export function rateLimitResponse(retryAfterSeconds: number) {
     },
   );
 }
+
+
+/** Read login-failure counters without incrementing them. */
+async function inspectFailedLoginCounter(
+  request: Request,
+  scope: string,
+  identity: string,
+  maxAttempts: number,
+  windowMs: number,
+): Promise<RateLimitResult> {
+  const key = createRateLimitKey(request, scope, identity);
+  const now = new Date();
+  const expiredBefore = new Date(now.getTime() - windowMs);
+  const [record] = await db
+    .select({
+      attempts: authRateLimits.attempts,
+      windowStartedAt: authRateLimits.windowStartedAt,
+    })
+    .from(authRateLimits)
+    .where(eq(authRateLimits.key, key))
+    .limit(1);
+
+  let attempts = 0;
+  let resetAt = now.getTime() + windowMs;
+  if (record && record.windowStartedAt.getTime() > expiredBefore.getTime()) {
+    attempts = Number(record.attempts);
+    resetAt = record.windowStartedAt.getTime() + windowMs;
+  }
+
+  return {
+    allowed: attempts < maxAttempts,
+    attempts,
+    remaining: Math.max(0, maxAttempts - attempts),
+    retryAfterSeconds: Math.max(1, Math.ceil((resetAt - Date.now()) / 1000)),
+  };
+}
+
+/** Check existing failed attempts. Account counters are scoped to account AND IP. */
+export async function checkFailedLoginRateLimit(
+  request: Request,
+  scope: string,
+  identity: string | null,
+  maxAccountFailures = 5,
+  maxAddressFailures = 300,
+  windowMs = 15 * 60 * 1000,
+): Promise<RateLimitResult> {
+  const addressLimit = await inspectFailedLoginCounter(
+    request,
+    scope + "-failure-address",
+    "all",
+    maxAddressFailures,
+    windowMs,
+  );
+  if (!addressLimit.allowed || !identity) return addressLimit;
+
+  const accountLimit = await inspectFailedLoginCounter(
+    request,
+    scope + "-failure",
+    identity,
+    maxAccountFailures,
+    windowMs,
+  );
+  return accountLimit.allowed ? addressLimit : accountLimit;
+}
+
+/** Record a failed credential check. Call this only after credentials fail. */
+export async function recordFailedLoginAttempt(
+  request: Request,
+  scope: string,
+  identity: string | null,
+  maxAccountFailures = 5,
+  maxAddressFailures = 300,
+  windowMs = 15 * 60 * 1000,
+): Promise<RateLimitResult> {
+  const addressLimit = await consumeRateLimit(
+    request,
+    scope + "-failure-address",
+    "all",
+    maxAddressFailures,
+    windowMs,
+  );
+  if (!addressLimit.allowed || !identity) return addressLimit;
+
+  const accountLimit = await consumeRateLimit(
+    request,
+    scope + "-failure",
+    identity,
+    maxAccountFailures,
+    windowMs,
+  );
+  return accountLimit.allowed ? addressLimit : accountLimit;
+}
+
+/** Clear only the account/IP failure counter after valid credentials. */
+export async function clearFailedLoginAttempts(
+  request: Request,
+  scope: string,
+  identity: string,
+): Promise<void> {
+  await clearRateLimit(request, scope + "-failure", identity);
+}

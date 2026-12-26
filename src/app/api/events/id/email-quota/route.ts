@@ -1,3 +1,4 @@
+import { logSafeError } from "@/lib/safe-logger";
 import { NextResponse } from "next/server";
 
 import { getCurrentOrganizer } from "@/lib/auth";
@@ -30,7 +31,7 @@ export async function GET() {
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {
-    console.error("Email quota status error:", error);
+    logSafeError("Email quota status error", error);
     return NextResponse.json(
       { error: "Unable to retrieve email quota status." },
       { status: 500, headers: { "Cache-Control": "no-store" } },

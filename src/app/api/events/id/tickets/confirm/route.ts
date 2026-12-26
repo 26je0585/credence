@@ -1,3 +1,4 @@
+import { logSafeError } from "@/lib/safe-logger";
 import { NextRequest, NextResponse } from "next/server";
 import {
   and,
@@ -219,7 +220,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    console.error("Ticket confirmation error:", error);
+    logSafeError("Ticket confirmation error", error);
 
     return NextResponse.json(
       { error: "Unable to complete check-in." },

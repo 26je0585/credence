@@ -59,7 +59,7 @@ function doPost(e) {
       remainingRecipients: MailApp.getRemainingDailyQuota(),
     });
   } catch (error) {
-    console.error("Credence email webhook failed:", error);
+    console.error("Credence email webhook failed.");
     return jsonResponse({ success: false, error: "Email could not be sent" });
   }
 }

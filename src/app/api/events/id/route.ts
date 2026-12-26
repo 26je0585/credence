@@ -1,3 +1,4 @@
+import { logSafeError } from "@/lib/safe-logger";
 
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
@@ -68,7 +69,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({ event }, { status: 200 });
   } catch (error) {
-    console.error("Get event error:", error);
+    logSafeError("Get event error", error);
 
     return NextResponse.json(
       { error: "Failed to fetch event" },
@@ -263,7 +264,7 @@ export async function PATCH(request: NextRequest) {
       { status: 200 }
     );
   } catch (error) {
-    console.error("Update event error:", error);
+    logSafeError("Update event error", error);
 
     return NextResponse.json(
       { error: "Failed to update event" },
@@ -334,7 +335,7 @@ export async function DELETE(request: NextRequest) {
       { status: 200 }
     );
   } catch (error) {
-    console.error("Delete event error:", error);
+    logSafeError("Delete event error", error);
 
     return NextResponse.json(
       { error: "Unable to delete event." },

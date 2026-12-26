@@ -1,3 +1,4 @@
+import { logSafeError } from "@/lib/safe-logger";
 
 import { NextRequest, NextResponse } from "next/server";
 import { eq, desc } from "drizzle-orm";
@@ -113,7 +114,7 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (error) {
-    console.error("Create event error:", error);
+    logSafeError("Create event error", error);
 
     return NextResponse.json(
       { error: "Unable to create event." },
@@ -141,7 +142,7 @@ export async function GET() {
 
     return NextResponse.json({ events: organizerEvents });
   } catch (error) {
-    console.error("List events error:", error);
+    logSafeError("List events error", error);
 
     return NextResponse.json(
       { error: "Unable to retrieve events." },

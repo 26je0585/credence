@@ -1,3 +1,4 @@
+import { logSafeError } from "@/lib/safe-logger";
 
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq, isNull } from "drizzle-orm";
@@ -208,7 +209,7 @@ export async function POST(request: NextRequest) {
       emailSent: true,
     });
   } catch (error) {
-    console.error("Ticket management error:", error);
+    logSafeError("Ticket management error", error);
 
     return NextResponse.json(
       { error: "Unable to manage this ticket." },

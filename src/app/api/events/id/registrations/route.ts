@@ -1,3 +1,4 @@
+import { logSafeError } from "@/lib/safe-logger";
 import { NextRequest, NextResponse } from "next/server";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
@@ -93,7 +94,7 @@ export async function GET(request: NextRequest) {
       },
     );
   } catch (error) {
-    console.error("Get participants error:", error);
+    logSafeError("Get participants error", error);
 
     return NextResponse.json(
       { error: "Unable to retrieve participants." },

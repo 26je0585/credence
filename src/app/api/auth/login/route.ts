@@ -1,3 +1,4 @@
+import { logSafeError } from "@/lib/safe-logger";
 import { NextRequest, NextResponse } from "next/server";
 import { compare } from "bcryptjs";
 import { randomBytes, createHash } from "node:crypto";
@@ -6,7 +7,11 @@ import { eq } from "drizzle-orm";
 
 import { db } from "@/db";
 import { organizers, sessions } from "@/db/schema";
-import { clearRateLimit, consumeRateLimit } from "@/lib/rate-limit";
+import {
+  checkFailedLoginRateLimit,
+  clearFailedLoginAttempts,
+  recordFailedLoginAttempt,
+} from "@/lib/rate-limit";
 import { organizerApprovalMessage } from "@/lib/organizer-approval";
 import {
   SESSION_COOKIE_NAME,
@@ -17,6 +22,19 @@ const loginSchema = z.object({
   email: z.string().trim().email().max(255),
   password: z.string().min(1),
 });
+
+function tooManyFailedSignInAttempts(retryAfterSeconds: number) {
+  return NextResponse.json(
+    { message: "Too many failed sign-in attempts. Please try again later.", retryAfterSeconds },
+    {
+      status: 429,
+      headers: {
+        "Retry-After": String(retryAfterSeconds),
+        "Cache-Control": "no-store",
+      },
+    },
+  );
+}
 
 export async function POST(request: NextRequest) {
   let body: unknown;
@@ -46,40 +64,6 @@ export async function POST(request: NextRequest) {
   const normalizedEmail = email.toLowerCase();
 
   try {
-    // Per-address limit: stops one client rotating email addresses.
-    const addressLimit = await consumeRateLimit(
-      request,
-      "organizer-login-address",
-      "all",
-      300,
-      15 * 60 * 1000,
-    );
-
-    const rateLimit = addressLimit.allowed
-      ? await consumeRateLimit(
-        request,
-        "organizer-login",
-        normalizedEmail,
-        5,
-        15 * 60 * 1000,
-      )
-      : addressLimit;
-
-    if (!rateLimit.allowed) {
-      return NextResponse.json(
-        {
-          message: "Too many sign-in attempts. Please try again later.",
-          retryAfterSeconds: rateLimit.retryAfterSeconds,
-        },
-        {
-          status: 429,
-          headers: {
-            "Retry-After": String(rateLimit.retryAfterSeconds),
-            "Cache-Control": "no-store",
-          },
-        },
-      );
-    }
 
     const result = await db
       .select()
@@ -90,9 +74,35 @@ export async function POST(request: NextRequest) {
     const organizer = result[0];
 
     if (!organizer) {
+      const loginLimit = await checkFailedLoginRateLimit(
+        request,
+        "organizer-login",
+        normalizedEmail,
+        5,
+        300,
+        15 * 60 * 1000,
+      );
+
+      if (!loginLimit.allowed) {
+        return tooManyFailedSignInAttempts(loginLimit.retryAfterSeconds);
+      }
+
+      const failedAttempt = await recordFailedLoginAttempt(
+        request,
+        "organizer-login",
+        normalizedEmail,
+        5,
+        300,
+        15 * 60 * 1000,
+      );
+
+      if (!failedAttempt.allowed) {
+        return tooManyFailedSignInAttempts(failedAttempt.retryAfterSeconds);
+      }
+
       return NextResponse.json(
         { message: "Invalid email or password" },
-        { status: 401 }
+        { status: 401, headers: { "Cache-Control": "no-store" } },
       );
     }
 
@@ -102,11 +112,39 @@ export async function POST(request: NextRequest) {
     );
 
     if (!passwordMatches) {
+      const loginLimit = await checkFailedLoginRateLimit(
+        request,
+        "organizer-login",
+        normalizedEmail,
+        5,
+        300,
+        15 * 60 * 1000,
+      );
+
+      if (!loginLimit.allowed) {
+        return tooManyFailedSignInAttempts(loginLimit.retryAfterSeconds);
+      }
+
+      const failedAttempt = await recordFailedLoginAttempt(
+        request,
+        "organizer-login",
+        normalizedEmail,
+        5,
+        300,
+        15 * 60 * 1000,
+      );
+
+      if (!failedAttempt.allowed) {
+        return tooManyFailedSignInAttempts(failedAttempt.retryAfterSeconds);
+      }
+
       return NextResponse.json(
         { message: "Invalid email or password" },
-        { status: 401, headers: { "Cache-Control": "no-store" } }
+        { status: 401, headers: { "Cache-Control": "no-store" } },
       );
     }
+
+    await clearFailedLoginAttempts(request, "organizer-login", normalizedEmail);
 
     const approvalMessage = organizerApprovalMessage(organizer.approvalStatus);
     if (approvalMessage) {
@@ -118,8 +156,6 @@ export async function POST(request: NextRequest) {
         { status: 403, headers: { "Cache-Control": "no-store" } },
       );
     }
-
-    await clearRateLimit(request, "organizer-login", normalizedEmail);
 
     // Generate a new random session token.
     const sessionToken = randomBytes(32).toString("hex");
@@ -166,7 +202,7 @@ export async function POST(request: NextRequest) {
 
     return response;
   } catch (error) {
-    console.error("Login error:", error);
+    logSafeError("Login error", error);
 
     return NextResponse.json(
       { message: "Login failed. Please try again." },

@@ -1,3 +1,4 @@
+import { logSafeError } from "@/lib/safe-logger";
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq, isNull } from "drizzle-orm";
 import { createHash } from "node:crypto";
@@ -139,7 +140,7 @@ export async function POST(
       { status: 201 },
     );
   } catch (error) {
-    console.error("Participant feedback submission error:", error);
+    logSafeError("Participant feedback submission error", error);
 
     return NextResponse.json(
       {

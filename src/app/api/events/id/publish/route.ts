@@ -1,3 +1,4 @@
+import { logSafeError } from "@/lib/safe-logger";
 
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
@@ -139,7 +140,7 @@ export async function POST(request: NextRequest) {
       { status: 200 }
     );
   } catch (error) {
-    console.error("Publish event error:", error);
+    logSafeError("Publish event error", error);
 
     return NextResponse.json(
       { error: "Failed to publish event" },

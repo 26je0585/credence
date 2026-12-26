@@ -1,3 +1,4 @@
+import { logSafeError } from "@/lib/safe-logger";
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq, isNull } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
@@ -562,7 +563,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    console.error("Certificate generation error:", error);
+    logSafeError("Certificate generation error", error);
 
     return NextResponse.json(
       {
@@ -675,7 +676,7 @@ export async function PATCH(request: NextRequest) {
       revokedAt: revokedCertificate.revokedAt,
     });
   } catch (error) {
-    console.error("Certificate revocation error:", error);
+    logSafeError("Certificate revocation error", error);
 
     return NextResponse.json(
       { error: "Unable to revoke this certificate." },

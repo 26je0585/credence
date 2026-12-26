@@ -1,3 +1,4 @@
+import { logSafeError } from "@/lib/safe-logger";
 
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
@@ -246,7 +247,7 @@ export async function POST(
       );
     }
 
-    console.error("Public registration error:", error);
+    logSafeError("Public registration error", error);
 
     return NextResponse.json(
       { error: "Unable to complete registration." },

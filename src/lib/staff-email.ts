@@ -1,3 +1,4 @@
+import { logSafeError } from "@/lib/safe-logger";
 
 const EMAIL_WEBHOOK_TIMEOUT_MS = 8_000;
 
@@ -54,7 +55,7 @@ export async function sendStaffEmail(payload: StaffEmailPayload) {
       result.success === true
     );
   } catch (error) {
-    console.error("Staff email request failed:", error);
+    logSafeError("Staff email request failed", error);
     return false;
   }
 }

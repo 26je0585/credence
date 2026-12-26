@@ -1,3 +1,4 @@
+import { logSafeError } from "@/lib/safe-logger";
 import { NextRequest, NextResponse } from "next/server";
 import {
   and,
@@ -466,7 +467,7 @@ export async function GET() {
       },
     );
   } catch (error) {
-    console.error("Organizer feedback overview error:", error);
+    logSafeError("Organizer feedback overview error", error);
 
     return NextResponse.json(
       { error: "Unable to load event feedback." },
@@ -705,7 +706,7 @@ Return only the requested structured report.
         },
       );
     } catch (error) {
-      console.error("OpenAI feedback request failed:", error);
+      logSafeError("OpenAI feedback request failed", error);
 
       return NextResponse.json(
         {
@@ -832,7 +833,7 @@ Return only the requested structured report.
       generatedAt,
     });
   } catch (error) {
-    console.error("AI feedback analysis error:", error);
+    logSafeError("AI feedback analysis error", error);
 
     return NextResponse.json(
       { error: "Unable to generate AI feedback analysis." },

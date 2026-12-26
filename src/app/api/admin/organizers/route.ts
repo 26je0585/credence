@@ -1,3 +1,4 @@
+import { logSafeError } from "@/lib/safe-logger";
 import { NextRequest, NextResponse } from "next/server";
 import { and, count, desc, eq } from "drizzle-orm";
 import { z } from "zod";
@@ -53,7 +54,7 @@ export async function GET() {
       { headers: NO_STORE },
     );
   } catch (error) {
-    console.error("Administrator request-list error:", error);
+    logSafeError("Administrator request-list error", error);
     return NextResponse.json({ message: "Unable to load organizer requests." }, { status: 500, headers: NO_STORE });
   }
 }
@@ -118,7 +119,7 @@ export async function PATCH(request: NextRequest) {
       { headers: NO_STORE },
     );
   } catch (error) {
-    console.error("Administrator decision error:", error);
+    logSafeError("Administrator decision error", error);
     return NextResponse.json({ message: "Could not update this organizer request." }, { status: 500, headers: NO_STORE });
   }
 }
