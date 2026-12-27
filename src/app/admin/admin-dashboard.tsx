@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import ConfirmationDialog from "@/components/confirmation-dialog";
 
 type OrganizerRequest = {
   id: string;
@@ -24,6 +25,7 @@ export default function AdminDashboard({ administratorEmail }: { administratorEm
   const [message, setMessage] = useState("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [pendingRejection, setPendingRejection] = useState<OrganizerRequest | null>(null);
   const previousPendingCount = useRef<number | null>(null);
 
   const loadRequests = useCallback(async () => {
@@ -86,10 +88,6 @@ export default function AdminDashboard({ administratorEmail }: { administratorEm
   async function decide(request: OrganizerRequest, decision: "approve" | "reject") {
     if (busyId) return;
 
-    if (decision === "reject" && !window.confirm(`Reject the organizer request from ${request.name}?`)) {
-      return;
-    }
-
     setBusyId(request.id);
     setMessage("");
     setError("");
@@ -120,6 +118,14 @@ export default function AdminDashboard({ administratorEmail }: { administratorEm
     } finally {
       setBusyId(null);
     }
+  }
+
+  async function confirmReject() {
+    const request = pendingRejection;
+    if (!request || busyId) return;
+
+    setPendingRejection(null);
+    await decide(request, "reject");
   }
 
   async function signOut() {
@@ -250,7 +256,7 @@ export default function AdminDashboard({ administratorEmail }: { administratorEm
                       </button>
                       <button
                         type="button"
-                        onClick={() => void decide(request, "reject")}
+                        onClick={() => setPendingRejection(request)}
                         disabled={busyId !== null}
                         className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm font-semibold text-rose-700 transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-60"
                       >
@@ -279,6 +285,17 @@ export default function AdminDashboard({ administratorEmail }: { administratorEm
           <span>No approval emails are sent. All reviews happen inside this dashboard.</span>
         </footer>
       </div>
+      <ConfirmationDialog
+        open={pendingRejection !== null}
+        title="Reject organizer request?"
+        description={pendingRejection
+          ? `Reject the organizer request from ${pendingRejection.name}? This request will be marked as rejected.`
+          : ""}
+        confirmLabel="Reject request"
+        tone="danger"
+        onCancel={() => setPendingRejection(null)}
+        onConfirm={() => void confirmReject()}
+      />
     </main>
   );
 }

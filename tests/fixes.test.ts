@@ -303,3 +303,18 @@ test("server TypeScript code does not log raw caught exceptions", async () => {
   const emailScript = await readFile("google-apps-script/Code.gs", "utf8");
   assert.doesNotMatch(emailScript, /console\.error\([^;]*,\s*error\s*\)/);
 });
+
+
+test("destructive dashboard actions use Credence confirmation dialogs", async () => {
+  const paths = [
+    "src/app/admin/admin-dashboard.tsx",
+    "src/app/dashboard/event-staff-panel.tsx",
+    "src/app/dashboard/event-participants-panel.tsx",
+  ];
+
+  for (const path of paths) {
+    const source = await readFile(path, "utf8");
+    assert.match(source, /<ConfirmationDialog/, path + " must render the Credence confirmation dialog");
+    assert.doesNotMatch(source, /window\.confirm\s*\(/, path + " must not use native browser confirmation popups");
+  }
+});

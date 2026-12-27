@@ -1,6 +1,7 @@
 "use client";
 
 import EventStaffPanel from "./event-staff-panel";
+import ConfirmationDialog from "@/components/confirmation-dialog";
 import { useCallback, useEffect, useState } from "react";
 
 type EventStatus = "draft" | "published" | "closed";
@@ -46,6 +47,11 @@ type BulkCertificateSummary = {
   sent: number;
   failed: number;
 };
+
+type PendingConfirmation =
+  | { kind: "ticket"; participant: Participant; action: "revoke" | "replace" }
+  | { kind: "certificate"; participant: Participant }
+  | { kind: "bulk-certificates"; participants: Participant[] };
 
 type Props = {
   eventId: string;
@@ -104,6 +110,8 @@ export default function EventParticipantsPanel({
 
   const [lastUpdatedAt, setLastUpdatedAt] =
     useState<Date | null>(null);
+  const [pendingConfirmation, setPendingConfirmation] =
+    useState<PendingConfirmation | null>(null);
 
   async function handleCopyLink() {
     setCopyMessage("");
@@ -281,19 +289,17 @@ export default function EventParticipantsPanel({
     }
   }
 
-  async function handleTicketAction(
+  function handleTicketAction(
     participant: Participant,
     action: "revoke" | "replace",
   ) {
-    const actionMessage =
-      action === "revoke"
-        ? `Revoke the QR ticket for ${participant.attendeeName}? The current QR will stop working.`
-        : `Generate a new QR ticket for ${participant.attendeeName}? The old QR will stop working and the new ticket will be emailed to the participant.`;
+    setPendingConfirmation({ kind: "ticket", participant, action });
+  }
 
-    if (!window.confirm(actionMessage)) {
-      return;
-    }
-
+  async function performTicketAction(
+    participant: Participant,
+    action: "revoke" | "replace",
+  ) {
     setTicketActionLoadingId(participant.id);
 
     setTicketMessages((current) => ({
@@ -320,9 +326,7 @@ export default function EventParticipantsPanel({
       const data = (await response.json()) as ApiResponse;
 
       if (!response.ok) {
-        throw new Error(
-          data.error || "Unable to update the ticket.",
-        );
+        throw new Error(data.error || "Unable to update the ticket.");
       }
 
       setTicketMessages((current) => ({
@@ -338,10 +342,7 @@ export default function EventParticipantsPanel({
       setTicketMessages((current) => ({
         ...current,
         [participant.id]: {
-          text:
-            err instanceof Error
-              ? err.message
-              : "Unable to update the ticket.",
+          text: err instanceof Error ? err.message : "Unable to update the ticket.",
           isError: true,
         },
       }));
@@ -424,22 +425,15 @@ export default function EventParticipantsPanel({
     }
   }
 
-  async function handleCertificateRevocation(
-    participant: Participant,
-  ) {
-    if (
-      !participant.certificateNumber ||
-      participant.certificateRevokedAt
-    ) {
+  function handleCertificateRevocation(participant: Participant) {
+    if (!participant.certificateNumber || participant.certificateRevokedAt) {
       return;
     }
 
-    const confirmed = window.confirm(
-      `Revoke certificate ${participant.certificateNumber} for ${participant.attendeeName}? The public verification page will show it as revoked.`,
-    );
+    setPendingConfirmation({ kind: "certificate", participant });
+  }
 
-    if (!confirmed) return;
-
+  async function performCertificateRevocation(participant: Participant) {
     setCertificateActionLoadingId(participant.id);
     setCertificateMessages((current) => ({
       ...current,
@@ -461,9 +455,7 @@ export default function EventParticipantsPanel({
       const data = (await response.json()) as ApiResponse;
 
       if (!response.ok) {
-        throw new Error(
-          data.error || "Unable to revoke the certificate.",
-        );
+        throw new Error(data.error || "Unable to revoke the certificate.");
       }
 
       setCertificateMessages((current) => ({
@@ -479,10 +471,7 @@ export default function EventParticipantsPanel({
       setCertificateMessages((current) => ({
         ...current,
         [participant.id]: {
-          text:
-            err instanceof Error
-              ? err.message
-              : "Unable to revoke the certificate.",
+          text: err instanceof Error ? err.message : "Unable to revoke the certificate.",
           isError: true,
         },
       }));
@@ -490,6 +479,8 @@ export default function EventParticipantsPanel({
       setCertificateActionLoadingId(null);
     }
   }
+
+
   if (eventStatus === "draft") {
     return null;
   }
@@ -502,7 +493,7 @@ export default function EventParticipantsPanel({
     ) ?? [];
 
   // Send sequentially to respect Gmail quotas and isolate individual failures.
-  async function handleSendAllCertificates() {
+  function handleSendAllCertificates() {
     if (
       bulkSending ||
       certificateActionLoadingId !== null ||
@@ -511,13 +502,22 @@ export default function EventParticipantsPanel({
       return;
     }
 
-    const total = pendingCertificates.length;
-    const confirmed = window.confirm(
-      `Email certificates to ${total} checked-in participant${total === 1 ? "" : "s"}? Emails are sent one at a time. Failed deliveries remain pending and can be retried.`,
-    );
+    setPendingConfirmation({
+      kind: "bulk-certificates",
+      participants: [...pendingCertificates],
+    });
+  }
 
-    if (!confirmed) return;
+  async function sendAllCertificates(selectedParticipants: Participant[]) {
+    if (
+      bulkSending ||
+      certificateActionLoadingId !== null ||
+      selectedParticipants.length === 0
+    ) {
+      return;
+    }
 
+    const total = selectedParticipants.length;
     setBulkSending(true);
     setBulkSummary(null);
     setBulkProgress({
@@ -525,15 +525,15 @@ export default function EventParticipantsPanel({
       total,
       sent: 0,
       failed: 0,
-      currentName: pendingCertificates[0].attendeeName,
+      currentName: selectedParticipants[0].attendeeName,
     });
 
     let sent = 0;
     let failed = 0;
 
     try {
-      for (let index = 0; index < pendingCertificates.length; index += 1) {
-        const participant = pendingCertificates[index];
+      for (let index = 0; index < selectedParticipants.length; index += 1) {
+        const participant = selectedParticipants[index];
         setBulkProgress({
           completed: index,
           total,
@@ -562,6 +562,27 @@ export default function EventParticipantsPanel({
       setBulkProgress(null);
     }
   }
+
+  async function confirmPendingAction() {
+    const pending = pendingConfirmation;
+    if (!pending) return;
+
+    setPendingConfirmation(null);
+
+    if (pending.kind === "ticket") {
+      await performTicketAction(pending.participant, pending.action);
+      return;
+    }
+
+    if (pending.kind === "certificate") {
+      await performCertificateRevocation(pending.participant);
+      return;
+    }
+
+    await sendAllCertificates(pending.participants);
+  }
+
+
 
   const checkedInCount =
     participants?.filter((p) => Boolean(p.checkedInAt)).length ?? 0;
@@ -1098,6 +1119,32 @@ export default function EventParticipantsPanel({
           )}
         </div>
       )}
+      <ConfirmationDialog
+        open={pendingConfirmation !== null}
+        title={pendingConfirmation?.kind === "ticket"
+          ? pendingConfirmation.action === "revoke" ? "Revoke participant ticket?" : "Replace participant ticket?"
+          : pendingConfirmation?.kind === "certificate"
+            ? "Revoke certificate?"
+            : "Send pending certificates?"}
+        description={pendingConfirmation?.kind === "ticket"
+          ? pendingConfirmation.action === "revoke"
+            ? `Revoke the QR ticket for ${pendingConfirmation.participant.attendeeName}? The current QR will stop working.`
+            : `Generate a new QR ticket for ${pendingConfirmation.participant.attendeeName}? The old QR will stop working and the new ticket will be emailed to the participant.`
+          : pendingConfirmation?.kind === "certificate"
+            ? `Revoke certificate ${pendingConfirmation.participant.certificateNumber} for ${pendingConfirmation.participant.attendeeName}? The public verification page will show it as revoked.`
+            : pendingConfirmation?.kind === "bulk-certificates"
+              ? `Email certificates to ${pendingConfirmation.participants.length} checked-in participant${pendingConfirmation.participants.length === 1 ? "" : "s"}? Emails are sent one at a time. Failed deliveries remain pending and can be retried.`
+              : ""}
+        confirmLabel={pendingConfirmation?.kind === "ticket"
+          ? pendingConfirmation.action === "revoke" ? "Revoke ticket" : "Replace ticket"
+          : pendingConfirmation?.kind === "certificate"
+            ? "Revoke certificate"
+            : "Send certificates"}
+        tone={pendingConfirmation?.kind === "bulk-certificates" ? "primary" : "danger"}
+        busy={ticketActionLoadingId !== null || certificateActionLoadingId !== null || bulkSending}
+        onCancel={() => setPendingConfirmation(null)}
+        onConfirm={() => void confirmPendingAction()}
+      />
     </section>
   );
 }

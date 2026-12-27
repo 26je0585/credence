@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import ConfirmationDialog from "@/components/confirmation-dialog";
 
 type StaffStatus =
   | "active"
@@ -100,6 +101,10 @@ export default function EventStaffPanel({
     useState<StaffMember | null>(null);
 
   const [removalError, setRemovalError] = useState("");
+  const [pendingInvitationCancellation, setPendingInvitationCancellation] =
+    useState<StaffMember | null>(null);
+  const [invitationCancellationError, setInvitationCancellationError] =
+    useState("");
 
   const loadStaff = useCallback(
     async (signal?: AbortSignal) => {
@@ -287,15 +292,16 @@ export default function EventStaffPanel({
     }
   }
 
-  async function cancelInvitation(member: StaffMember) {
-    const confirmed = window.confirm(
-      `Cancel the pending invitation for ${member.email}?`,
-    );
+  function cancelInvitation(member: StaffMember) {
+    setInvitationCancellationError("");
+    setPendingInvitationCancellation(member);
+  }
 
-    if (!confirmed) return;
+  async function confirmCancelInvitation() {
+    const member = pendingInvitationCancellation;
+    if (!member) return;
 
-    setError("");
-    setNotice("");
+    setInvitationCancellationError("");
     setBusyStaffId(member.id);
 
     try {
@@ -316,14 +322,12 @@ export default function EventStaffPanel({
         throw new Error(data.error || "Unable to cancel invitation.");
       }
 
+      setPendingInvitationCancellation(null);
       setNotice(data.message || "Invitation cancelled.");
-
       await loadStaff();
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to cancel invitation.",
+      setInvitationCancellationError(
+        err instanceof Error ? err.message : "Unable to cancel invitation.",
       );
     } finally {
       setBusyStaffId(null);
@@ -427,6 +431,10 @@ export default function EventStaffPanel({
   const removingStaff =
     pendingRemoval !== null &&
     busyStaffId === pendingRemoval.id;
+
+  const cancellingInvitation =
+    pendingInvitationCancellation !== null &&
+    busyStaffId === pendingInvitationCancellation.id;
 
   return (
     <section className="mt-6 min-w-0 rounded-2xl border border-violet-200 bg-white p-5 shadow-sm sm:p-6">
@@ -789,6 +797,24 @@ export default function EventStaffPanel({
           </div>
         </div>
       )}
+      <ConfirmationDialog
+        open={pendingInvitationCancellation !== null}
+        title="Cancel staff invitation?"
+        description={pendingInvitationCancellation
+          ? `Cancel the pending invitation for ${pendingInvitationCancellation.email}? The invitation link will no longer be accepted.`
+          : ""}
+        confirmLabel="Cancel invitation"
+        tone="danger"
+        busy={cancellingInvitation}
+        error={invitationCancellationError}
+        onCancel={() => {
+          if (!cancellingInvitation) {
+            setPendingInvitationCancellation(null);
+            setInvitationCancellationError("");
+          }
+        }}
+        onConfirm={() => void confirmCancelInvitation()}
+      />
     </section>
   );
 }
