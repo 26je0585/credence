@@ -7,6 +7,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { adminSessions } from "@/db/schema";
 import {
+  applyFailedLoginDelay,
   checkFailedLoginRateLimit,
   clearFailedLoginAttempts,
   recordFailedLoginAttempt,
@@ -66,6 +67,12 @@ export async function POST(request: NextRequest) {
     .digest("hex");
 
   try {
+
+    await applyFailedLoginDelay(
+      request,
+      "admin-login",
+      email === config.email ? config.email : null,
+    );
 
     // Run bcrypt even for an incorrect email so the response does not reveal
     // whether the configured administrator email is correct.

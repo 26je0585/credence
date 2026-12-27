@@ -203,3 +203,34 @@ export async function clearFailedLoginAttempts(
 ): Promise<void> {
   await clearRateLimit(request, scope + "-failure", identity);
 }
+
+/**
+ * Delay for a sign-in attempt, based on earlier failures for the same
+ * account and client address. It slows guessing but never rejects anyone.
+ */
+export function failedLoginDelayMs(failures: number): number {
+  if (failures < 3) return 0;
+  return Math.min(1000 * 2 ** (failures - 3), 4000);
+}
+
+/** Call before checking the password. Reads the counter without changing it. */
+export async function applyFailedLoginDelay(
+  request: Request,
+  scope: string,
+  identity: string | null,
+): Promise<void> {
+  if (!identity) return;
+
+  const { attempts } = await inspectFailedLoginCounter(
+    request,
+    scope + "-failure",
+    identity,
+    5,
+    15 * 60 * 1000,
+  );
+  const delayMs = failedLoginDelayMs(attempts);
+
+  if (delayMs > 0) {
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+  }
+}

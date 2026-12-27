@@ -31,7 +31,7 @@ const features = [
     icon: "AI",
     title: "AI Event Insights",
     description:
-      "Turn participant feedback into evidence-backed themes and an editable event recap.",
+      "Turn participant feedback into evidence-backed themes and practical next steps.",
     label: "EVIDENCE-BASED",
   },
 ];

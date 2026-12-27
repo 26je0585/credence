@@ -722,10 +722,9 @@ Return only the requested structured report.
       .catch(() => null)) as OpenAIResponse | null;
 
     if (!openAIResponse.ok || !openAIResult) {
-      console.error(
-        "OpenAI feedback API error:",
-        openAIResponse.status,
-        openAIResult?.error?.message,
+      logSafeError(
+        `OpenAI feedback API HTTP ${openAIResponse.status}`,
+        new Error(),
       );
 
       return NextResponse.json(
@@ -766,10 +765,7 @@ Return only the requested structured report.
     const parsedReport = rawReportSchema.safeParse(outputJson);
 
     if (!parsedReport.success) {
-      console.error(
-        "Invalid AI feedback report:",
-        parsedReport.error.flatten(),
-      );
+      logSafeError("OpenAI feedback report failed validation", new Error());
 
       return NextResponse.json(
         {

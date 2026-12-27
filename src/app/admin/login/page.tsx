@@ -5,7 +5,7 @@ import { getCurrentAdmin } from "@/lib/admin-auth";
 import AdminLoginForm from "./admin-login-form";
 
 export const metadata = {
-  title: "Administrator sign in | Credence",
+  title: "Administrator sign in",
   robots: { index: false, follow: false },
 };
 

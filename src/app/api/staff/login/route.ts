@@ -9,6 +9,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { staffAccounts, staffSessions } from "@/db/schema";
 import {
+  applyFailedLoginDelay,
   checkFailedLoginRateLimit,
   clearFailedLoginAttempts,
   recordFailedLoginAttempt,
@@ -61,6 +62,8 @@ export async function POST(request: NextRequest) {
   const normalizedEmail = email.toLowerCase();
 
   try {
+
+    await applyFailedLoginDelay(request, "staff-login", normalizedEmail);
 
     const [staff] = await db
       .select()
