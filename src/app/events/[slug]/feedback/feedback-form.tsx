@@ -15,7 +15,6 @@ export default function FeedbackForm({ slug }: Props) {
   const [ticketCode, setTicketCode] = useState("");
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState("");
-  const [aiAnalysisConsent, setAiAnalysisConsent] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -55,7 +54,6 @@ export default function FeedbackForm({ slug }: Props) {
             ticketCode: ticketCode.trim().toLowerCase(),
             rating,
             comment: comment.trim(),
-            aiAnalysisConsent,
           }),
         },
       );
@@ -190,23 +188,17 @@ export default function FeedbackForm({ slug }: Props) {
         </p>
       </div>
 
-      <label className="flex items-start gap-3 rounded-xl border border-blue-100 bg-blue-50 p-4">
-        <input
-          type="checkbox"
-          checked={aiAnalysisConsent}
-          onChange={(event) => setAiAnalysisConsent(event.target.checked)}
-          className="mt-1 size-4 accent-blue-600"
-        />
-
-        <span className="text-xs leading-5 text-slate-600">
-          <strong>Optional AI analysis consent.</strong> I agree that my
-          written feedback may be processed by AI to prepare an event
-          feedback summary for the organizer. My name and email address
-          are not included. Leave this unchecked to submit feedback
-          without allowing your written comment to be used for AI analysis.
-          Please do not include sensitive personal information.
-        </span>
-      </label>
+      <div
+        role="note"
+        className="rounded-xl border border-blue-100 bg-blue-50 p-4 text-xs leading-5 text-slate-600"
+      >
+        <strong>AI processing notice.</strong> By submitting feedback, you
+        understand that your rating and written comment will be processed by
+        OpenAI when the organizer generates the event&apos;s AI feedback summary.
+        Your name and email address are not sent to OpenAI. Please do not include
+        sensitive personal information. You may choose not to submit feedback
+        if you do not agree to this processing.
+      </div>
 
       {error && (
         <p

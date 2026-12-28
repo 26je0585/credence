@@ -22,7 +22,6 @@ const feedbackSchema = z.object({
   ticketCode: z.string().trim().regex(/^[a-f0-9]{32}$/i),
   rating: z.number().int().min(1).max(5),
   comment: z.string().trim().min(10).max(1500),
-  aiAnalysisConsent: z.boolean().optional().default(false),
 });
 
 export async function POST(
@@ -116,7 +115,9 @@ export async function POST(
         registrationId: participant.id,
         rating: parsed.data.rating,
         comment: parsed.data.comment,
-        aiAnalysisConsent: parsed.data.aiAnalysisConsent,
+        // All new submissions follow the required AI-processing notice.
+        // Keep the column so historical submissions without consent remain excluded.
+        aiAnalysisConsent: true,
       })
       .onConflictDoNothing()
       .returning({

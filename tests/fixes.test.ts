@@ -423,3 +423,41 @@ test("certificate delivery email includes the feedback URL in the email body", a
   assert.ok(String(sent[0].htmlBody).includes("Share feedback"));
   assert.equal((sent[0].attachments as unknown[]).length, 1);
 });
+
+test(
+  "feedback requires AI processing and removes the organizer feedback-page action",
+  async () => {
+    const form = await readFile(
+      "src/app/events/[slug]/feedback/feedback-form.tsx",
+      "utf8",
+    );
+    const submissionRoute = await readFile(
+      "src/app/api/public/events/[slug]/feedback/route.ts",
+      "utf8",
+    );
+    const organizerOverview = await readFile(
+      "src/app/dashboard/event-feedback-overview.tsx",
+      "utf8",
+    );
+    const analysisRoute = await readFile(
+      "src/app/api/events/id/feedback-analysis/route.ts",
+      "utf8",
+    );
+
+    assert.doesNotMatch(form, /type="checkbox"/);
+    assert.doesNotMatch(form, /aiAnalysisConsent/);
+    assert.match(form, /AI processing notice/);
+    assert.match(form, /processed by\s+OpenAI/);
+    assert.match(form, /name and email address are not sent to OpenAI/);
+
+    assert.match(submissionRoute, /aiAnalysisConsent:\s*true/);
+    assert.doesNotMatch(submissionRoute, /parsed\.data\.aiAnalysisConsent/);
+
+    assert.doesNotMatch(organizerOverview, /Open feedback page/);
+    assert.doesNotMatch(organizerOverview, /import Link from "next\/link"/);
+    assert.match(organizerOverview, /Generate AI insights/);
+
+    assert.match(analysisRoute, /At least 3 eligible feedback responses are required/);
+    assert.match(analysisRoute, /eq\(eventFeedback\.aiAnalysisConsent, true\)/);
+  },
+);

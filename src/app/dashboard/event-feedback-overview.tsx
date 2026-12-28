@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 type Evidence = {
@@ -377,14 +376,6 @@ export default function EventFeedbackOverview() {
                 </div>
 
                 <div className="flex flex-wrap gap-2">
-                  <Link
-                    href={`/events/${encodeURIComponent(event.slug)}/feedback`}
-                    target="_blank"
-                    className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
-                  >
-                    Open feedback page
-                  </Link>
-
                   <button
                     type="button"
                     onClick={() => void handleGenerate(event.id)}
@@ -402,11 +393,11 @@ export default function EventFeedbackOverview() {
 
               {event.aiAnalysisEligibleCount < 3 && (
                 <p className="mt-4 rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-800">
-                  At least 3 participants must opt in before their written
-                  comments can be used for AI insights. So far, {event.aiAnalysisEligibleCount}{" "}
-                  AI-consented {event.aiAnalysisEligibleCount === 1 ? "response is" : "responses are"} available.
-                  Feedback submitted without AI consent still contributes to the event&apos;s
-                  response total and average rating, but is not sent for AI analysis.
+                  At least 3 eligible feedback responses are needed before AI
+                  insights can be generated. So far, {event.aiAnalysisEligibleCount}{" "}
+                  {event.aiAnalysisEligibleCount === 1 ? "response is" : "responses are"} available.
+                  Feedback submitted before the required AI-processing notice
+                  without AI consent remains excluded from AI analysis.
                 </p>
               )}
 

@@ -322,6 +322,7 @@ export const eventFeedback = pgTable(
 
     comment: text("comment").notNull(),
 
+    // Retained to exclude historical feedback submitted without AI consent.
     aiAnalysisConsent: boolean("ai_analysis_consent")
       .default(false)
       .notNull(),

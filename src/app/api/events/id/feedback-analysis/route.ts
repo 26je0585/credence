@@ -570,7 +570,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           error:
-            "At least 3 participants must opt in to AI analysis before AI insights can be generated.",
+            "At least 3 eligible feedback responses are required before AI insights can be generated.",
           aiAnalysisEligibleCount,
         },
         { status: 400 },
@@ -589,7 +589,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Only comments from participants who explicitly opted in are selected.
+    // New submissions are eligible under the required AI-processing notice.
+    // Historical submissions without explicit AI consent remain excluded.
     // Participant names and email addresses are not sent to OpenAI.
     const feedbackRows = await db
       .select({
