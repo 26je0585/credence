@@ -1,6 +1,6 @@
-// Check-in opens shortly before the event and stays open a little after it.
+// Check-in is limited by the configured opening time and the event's final end time.
 export const CHECK_IN_OPENS_BEFORE_MS = 2 * 60 * 60 * 1000;
-export const CHECK_IN_CLOSES_AFTER_MS = 2 * 60 * 60 * 1000;
+export const CHECK_IN_CLOSES_AFTER_MS = 0;
 
 export function checkInWindowError(
   startsAt: Date,
@@ -8,11 +8,11 @@ export function checkInWindowError(
   now: Date = new Date(),
 ): string | null {
   if (now.getTime() < startsAt.getTime() - CHECK_IN_OPENS_BEFORE_MS) {
-    return "Check-in opens 2 hours before the event starts.";
+    return "Check-in has not opened yet. Please try again closer to the event.";
   }
 
-  if (now.getTime() > endsAt.getTime() + CHECK_IN_CLOSES_AFTER_MS) {
-    return "Check-in closed 2 hours after the event ended.";
+  if (now.getTime() >= endsAt.getTime() + CHECK_IN_CLOSES_AFTER_MS) {
+    return "Check-in closes when the event ends.";
   }
 
   return null;

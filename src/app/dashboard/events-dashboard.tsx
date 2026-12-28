@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type SubmitEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type SubmitEvent } from "react";
 import EventParticipantsPanel from "./event-participants-panel";
 
 type EventStatus = "draft" | "published" | "closed";
@@ -416,6 +416,10 @@ export default function EventsDashboard() {
 
   const [savingEdit, setSavingEdit] = useState(false);
 
+  const [extensionEventId, setExtensionEventId] = useState<string | null>(null);
+  const [extensionEndAt, setExtensionEndAt] = useState("");
+  const [savingExtension, setSavingExtension] = useState(false);
+
   const [busyEventAction, setBusyEventAction] =
     useState<string | null>(null);
 
@@ -425,6 +429,8 @@ export default function EventsDashboard() {
   const [confirmationError, setConfirmationError] = useState("");
 
   const [minimumDateTime, setMinimumDateTime] = useState("");
+  const [currentTimeMs, setCurrentTimeMs] = useState(0);
+  const currentTimeRef = useRef(0);
   const [minimumStartDateTime, setMinimumStartDateTime] =
     useState("");
 
@@ -433,6 +439,10 @@ export default function EventsDashboard() {
 
   useEffect(() => {
     function refreshDateRestrictions() {
+      const currentTime = Date.now();
+      currentTimeRef.current = currentTime;
+      setCurrentTimeMs(currentTime);
+
       const nextMinute = getNextMinuteLocal();
       const earliestStart = addMinutes(nextMinute, 1);
 
@@ -486,7 +496,18 @@ export default function EventsDashboard() {
         throw new Error(data.error || "Unable to load events.");
       }
 
-      setEvents(data.events ?? []);
+      const nextEvents = data.events ?? [];
+      setEvents(nextEvents);
+      const currentTime = currentTimeRef.current;
+      setExtensionEventId((current) => {
+        if (!current) return current;
+        const activeEvent = nextEvents.find((item) => item.id === current);
+        return activeEvent?.status === "published" &&
+          activeEvent.endsAt !== null &&
+          new Date(activeEvent.endsAt).getTime() > currentTime
+          ? current
+          : null;
+      });
     } catch (err) {
       setError(
         err instanceof Error
@@ -761,6 +782,72 @@ export default function EventsDashboard() {
     }
   }
 
+  function startExtendingEvent(event: CredenceEvent) {
+    if (!event.endsAt || new Date(event.endsAt).getTime() <= currentTimeRef.current) {
+      setError("This event has reached its scheduled end and can no longer be extended.");
+      return;
+    }
+
+    setError("");
+    setNotice("");
+    setExtensionEventId(event.id);
+    setExtensionEndAt(addMinutes(toLocalDateTime(event.endsAt), 30));
+  }
+
+  async function handleExtendEvent(
+    formEvent: SubmitEvent<HTMLFormElement>,
+    event: CredenceEvent
+  ) {
+    formEvent.preventDefault();
+    setError("");
+    setNotice("");
+
+    const currentEnd = event.endsAt ? new Date(event.endsAt).getTime() : NaN;
+    const requestedEnd = extensionEndAt ? new Date(extensionEndAt).getTime() : NaN;
+
+    if (
+      !Number.isFinite(currentEnd) ||
+      !Number.isFinite(requestedEnd) ||
+      requestedEnd <= currentEnd ||
+      requestedEnd <= currentTimeRef.current
+    ) {
+      setError("Choose a new end time later than the current event end time.");
+      return;
+    }
+
+    setSavingExtension(true);
+
+    try {
+      const response = await fetch("/api/events/id/extend", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          eventId: event.id,
+          endsAt: toApiDate(extensionEndAt),
+        }),
+      });
+
+      const data = (await response.json()) as ApiResponse;
+      if (!response.ok) {
+        throw new Error(data.error || "Unable to extend the event.");
+      }
+
+      if (data.event) {
+        setEvents((current) =>
+          current.map((item) => item.id === data.event!.id ? data.event! : item)
+        );
+      }
+
+      setExtensionEventId(null);
+      setExtensionEndAt("");
+      setNotice(data.message || "Event end time extended successfully.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to extend the event.");
+    } finally {
+      setSavingExtension(false);
+    }
+  }
+
   async function executeEventAction(
     event: CredenceEvent,
     action: EventAction
@@ -809,6 +896,11 @@ export default function EventsDashboard() {
                 : currentEvent
             )
           );
+        }
+
+        if (action === "close") {
+          setExtensionEventId(null);
+          setExtensionEndAt("");
         }
 
         setNotice(
@@ -866,7 +958,7 @@ export default function EventsDashboard() {
       event.registrationDeadline
     ).getTime();
 
-    if (start <= Date.now()) {
+    if (start <= currentTimeRef.current) {
       return "Event start time must be in the future.";
     }
 
@@ -874,7 +966,7 @@ export default function EventsDashboard() {
       return "Event end must be after the event start.";
     }
 
-    if (deadline <= Date.now() || deadline >= start) {
+    if (deadline <= currentTimeRef.current || deadline >= start) {
       return "Registration deadline must be in the future and before the event starts.";
     }
 
@@ -1008,7 +1100,7 @@ export default function EventsDashboard() {
               </h2>
 
               <p className="mt-2 text-sm text-slate-500">
-                View, edit, publish, close and delete your events.
+                Published events close automatically at their scheduled end. You can extend them or close them early.
               </p>
             </div>
 
@@ -1097,6 +1189,59 @@ export default function EventsDashboard() {
                       </p>
                     </div>
                   </div>
+
+                  {extensionEventId === event.id && (
+                    <form
+                      onSubmit={(formEvent) => handleExtendEvent(formEvent, event)}
+                      className="mt-6 space-y-4 rounded-xl border border-violet-100 bg-violet-50/50 p-5"
+                    >
+                      <div>
+                        <h4 className="font-bold text-slate-900">Extend event end time</h4>
+                        <p className="mt-1 text-sm leading-6 text-slate-600">
+                          Choose a later end time. Check-in will remain available until this revised time.
+                        </p>
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor={`extend-end-${event.id}`}
+                          className="mb-2 block text-sm font-medium text-slate-700"
+                        >
+                          New event end time *
+                        </label>
+                        <input
+                          id={`extend-end-${event.id}`}
+                          type="datetime-local"
+                          value={extensionEndAt}
+                          min={addMinutes(toLocalDateTime(event.endsAt), 1)}
+                          onChange={(inputEvent) => setExtensionEndAt(inputEvent.target.value)}
+                          required
+                          className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-100"
+                        />
+                      </div>
+
+                      <div className="flex flex-wrap gap-3">
+                        <button
+                          type="submit"
+                          disabled={savingExtension}
+                          className="rounded-xl bg-violet-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-700 disabled:opacity-60"
+                        >
+                          {savingExtension ? "Saving..." : "Save new end time"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={savingExtension}
+                          onClick={() => {
+                            setExtensionEventId(null);
+                            setExtensionEndAt("");
+                          }}
+                          className="rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
+                  )}
 
                   <EventParticipantsPanel
                     eventId={event.id}
@@ -1188,16 +1333,32 @@ export default function EventsDashboard() {
                     )}
 
                     {event.status === "published" && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleEventAction(event, "close")
-                        }
-                        disabled={busyEventAction === event.id}
-                        className="rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
-                      >
-                        Close event
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => startExtendingEvent(event)}
+                          disabled={
+                            busyEventAction === event.id ||
+                            !event.endsAt ||
+                            !currentTimeMs ||
+                            new Date(event.endsAt).getTime() <= currentTimeMs ||
+                            extensionEventId !== null
+                          }
+                          className="rounded-xl border border-violet-200 bg-violet-50 px-4 py-2.5 text-sm font-semibold text-violet-700 transition hover:bg-violet-100 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          Extend event
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleEventAction(event, "close")
+                          }
+                          disabled={busyEventAction === event.id}
+                          className="rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
+                        >
+                          Close event
+                        </button>
+                      </>
                     )}
 
                     {event.status === "closed" && (

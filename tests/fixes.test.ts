@@ -15,15 +15,14 @@ test("certificate text accepts common punctuation and Indic joiners", () => {
   assert.throws(() => splitTextIntoScriptRuns("Party \u{1F389}"));
 });
 
-test("check-in is limited to the event window", () => {
+test("check-in is limited to the final event end time", () => {
   const start = new Date("2026-12-28T10:00:00Z");
   const end = new Date("2026-12-28T12:00:00Z");
   const at = (time: string) => checkInWindowError(start, end, new Date(time));
 
-  assert.match(at("2026-12-28T07:59:00Z")!, /opens/);
-  assert.equal(at("2026-12-28T08:00:00Z"), null);
-  assert.equal(at("2026-12-28T14:00:00Z"), null);
-  assert.match(at("2026-12-28T14:01:00Z")!, /closed/);
+  assert.equal(at("2026-12-28T11:59:59Z"), null);
+  assert.match(at("2026-12-28T12:00:00Z")!, /ends/);
+  assert.match(at("2026-12-28T12:00:01Z")!, /ends/);
 });
 
 test("rate limits use independent account and client-address keys", () => {
@@ -317,4 +316,52 @@ test("destructive dashboard actions use Credence confirmation dialogs", async ()
     assert.match(source, /<ConfirmationDialog/, path + " must render the Credence confirmation dialog");
     assert.doesNotMatch(source, /window\.confirm\s*\(/, path + " must not use native browser confirmation popups");
   }
+});
+test("published events support safe end-time extension and scheduled closure", async () => {
+  const extendRoute = await readFile("src/app/api/events/id/extend/route.ts", "utf8");
+  const closeRoute = await readFile("src/app/api/cron/close-ended-events/route.ts", "utf8");
+  const dashboard = await readFile("src/app/dashboard/events-dashboard.tsx", "utf8");
+  const schedule = JSON.parse(await readFile("vercel.json", "utf8"));
+
+  assert.match(extendRoute, /eq\(events\.status, "published"\)/);
+  assert.match(extendRoute, /gt\(events\.endsAt, now\)/);
+  assert.match(extendRoute, /newEnd <= event\.endsAt/);
+  assert.match(closeRoute, /authorization.*Bearer/);
+  assert.match(closeRoute, /lte\(events\.endsAt, now\)/);
+  assert.match(closeRoute, /update\(eventStaff\)/);
+  assert.match(closeRoute, /update\(staffInvitations\)/);
+  assert.match(dashboard, /Extend event/);
+  assert.match(dashboard, /Close event/);
+  assert.equal(schedule.schedules["close-ended-events"].schedule, "*/15 * * * *");
+});
+
+test("certificate delivery email includes the feedback URL in the email body", async () => {
+  const source = await readFile("google-apps-script/Code.gs", "utf8");
+  const context: Record<string, unknown> = {
+    Utilities: {
+      base64Decode: () => new Uint8Array([1]),
+      newBlob: (bytes: Uint8Array, contentType: string, name: string) => ({ bytes, contentType, name }),
+    },
+  };
+  vm.createContext(context);
+  vm.runInContext(source, context);
+
+  const build = context.buildEmail as (type: string, payload: object) => {
+    textBody: string;
+    htmlBody: string;
+    attachments: unknown[];
+  };
+  const feedbackUrl = "https://credence-psi.vercel.app/events/sample-event/feedback";
+  const email = build("certificate_delivery", {
+    eventTitle: "College Tech Fest",
+    certificateNumber: "CRD-123",
+    pdfBase64: "AQ==",
+    feedbackUrl,
+  });
+
+  assert.ok(email.textBody.includes(feedbackUrl));
+  assert.ok(email.textBody.includes("ticket code from your original Credence ticket email"));
+  assert.ok(email.htmlBody.includes(`href="${feedbackUrl}"`));
+  assert.ok(email.htmlBody.includes("Submit event feedback"));
+  assert.equal(email.attachments.length, 1);
 });

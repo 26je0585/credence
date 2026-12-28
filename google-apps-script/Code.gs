@@ -144,6 +144,16 @@ function buildEmail(emailType, payload) {
   if (emailType === "certificate_delivery") {
     const certificateNumber = plainText(payload.certificateNumber || "");
     const htmlCertificateNumber = safeText(certificateNumber);
+    const feedbackUrl = plainText(payload.feedbackUrl || "");
+    const hasFeedbackUrl = /^https?:\/\//i.test(feedbackUrl);
+    const htmlFeedbackUrl = safeAttribute(feedbackUrl);
+    const feedbackText = hasFeedbackUrl
+      ? "\n\nShare your experience: " + feedbackUrl +
+        "\nOpen the link and enter the ticket code from your original Credence ticket email to submit your rating and feedback."
+      : "";
+    const feedbackHtml = hasFeedbackUrl
+      ? "<p style=\"margin-top:24px\"><strong>Share your experience</strong></p><p>We would appreciate your feedback to help improve future events. Open the link below and enter the ticket code from your original Credence ticket email.</p><p><a href=\"" + htmlFeedbackUrl + "\" style=\"display:inline-block;padding:12px 18px;border-radius:9px;background:#6d55cc;color:#fff;text-decoration:none;font-weight:700\">Submit event feedback</a></p>"
+      : "";
     const pdfBytes = Utilities.base64Decode(String(payload.pdfBase64 || ""));
     if (!pdfBytes.length) {
       throw new Error("Certificate PDF attachment is missing.");
@@ -161,14 +171,15 @@ function buildEmail(emailType, payload) {
         "Hello " + attendeeName + ",\n\nYour participation certificate for " +
         eventTitle + " is attached to this email.\nCertificate ID: " +
         certificateNumber + "\nEvent date: " + eventDate +
-        "\n\nYou can verify the certificate using the QR code printed on it.",
+        "\n\nYou can verify the certificate using the QR code printed on it." +
+        feedbackText,
       htmlBody: shell(
         "Your certificate is ready",
         "Hello " + attendeeName + ",",
         "<p>Your participation certificate for <strong>" + htmlEventTitle +
           "</strong> is attached.</p><p><strong>Certificate ID:</strong> " +
           htmlCertificateNumber + "<br><strong>Event date:</strong> " + htmlEventDate +
-          "</p><p>Use the QR code on the certificate to verify it.</p>",
+          "</p><p>Use the QR code on the certificate to verify it.</p>" + feedbackHtml,
       ),
       attachments: [certificatePdf],
     };

@@ -30,6 +30,7 @@ type ParticipantCertificateEmailInput = {
   venue: string | null;
   certificateNumber: string;
   pdfBase64: string;
+  feedbackUrl: string;
 };
 
 function isEmailServiceSuccessful(responseText: string): boolean {
@@ -243,6 +244,7 @@ export async function sendParticipantCertificateEmail(
         venue: input.venue ?? "To be announced",
         certificateNumber: input.certificateNumber,
         pdfBase64: input.pdfBase64,
+        feedbackUrl: input.feedbackUrl,
       }),
     });
 

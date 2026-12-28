@@ -351,6 +351,7 @@ async function getOwnedClosedEvent(
     .select({
       id: events.id,
       title: events.title,
+      slug: events.slug,
       startsAt: events.startsAt,
       venue: events.venue,
       status: events.status,
@@ -529,6 +530,7 @@ export async function POST(request: NextRequest) {
       venue: event.venue,
       certificateNumber: certificate.certificateNumber,
       pdfBase64: pdfBuffer.toString("base64"),
+      feedbackUrl: `${appBaseUrl}/events/${encodeURIComponent(event.slug)}/feedback`,
     });
 
     if (!emailSent) {

@@ -14,7 +14,7 @@ Credence manages an event from registration through check-in, feedback and certi
 - PDF participation certificates with public QR verification and revocation status.
 - Background dashboard refresh without full-page reloads.
 
-- Check-in opens 2 hours before the event starts and closes 2 hours after it ends.
+- Check-in opens according to the configured pre-event window and stops at the final scheduled event end time. Organizers can extend a published event before it ends or close it early; overdue published events are automatically closed by the Vercel schedule.
 - Organizers can email all pending certificates for a closed event.
 
 ## Technology
