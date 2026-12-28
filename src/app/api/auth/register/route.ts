@@ -7,7 +7,6 @@ import { db } from "@/db";
 import { organizers } from "@/db/schema";
 import { isAccountEmailRoleConflict } from "@/lib/account-email";
 import { consumeRateLimit } from "@/lib/rate-limit";
-import { getConfiguredAdminEmail } from "@/lib/admin-config";
 
 // Validate the registration data
 const registerSchema = z.object({
@@ -51,12 +50,6 @@ export async function POST(request: NextRequest) {
   const { name, email, password } = validation.data;
   const normalizedEmail = email.toLowerCase();
 
-  if (normalizedEmail === getConfiguredAdminEmail()) {
-    return NextResponse.json(
-      { message: "This email address is reserved for administrator sign-in." },
-      { status: 409, headers: { "Cache-Control": "no-store" } },
-    );
-  }
 
   try {
     // Per-address limit: stops one client rotating email addresses.
@@ -136,7 +129,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           message:
-            "This email is already reserved for a staff account. Please use a different email.",
+            "This email cannot be used because of an account-role conflict.",
         },
         { status: 409 },
       );

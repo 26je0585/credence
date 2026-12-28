@@ -13,7 +13,6 @@ import { z } from "zod";
 
 import { db } from "@/db";
 import {
-  accountEmailRegistry,
   events,
   eventStaff,
   staffAccounts,
@@ -294,29 +293,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // An organizer email cannot be silently converted into a staff account.
-    // Participant-only email addresses are no longer reserved globally.
-    const [emailRole] = await db
-      .select({
-        accountType: accountEmailRegistry.accountType,
-      })
-      .from(accountEmailRegistry)
-      .where(eq(accountEmailRegistry.email, email))
-      .limit(1);
-
-    if (
-      emailRole?.accountType === "organizer" ||
-      emailRole?.accountType === "conflict"
-    ) {
-      return NextResponse.json(
-        {
-          error:
-            "This email belongs to an organizer account. Please use a separate staff email address.",
-        },
-        { status: 409 },
-      );
-    }
-
     // Do not create another invitation if this staff account already has
     // an assignment in this event. The organizer can manage that assignment.
     const [existingAssignment] = await db
@@ -473,7 +449,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           error:
-            "This email is already reserved by another account type. Please use a different email.",
+            "This email cannot be used because of an account-role conflict.",
         },
         { status: 409 },
       );

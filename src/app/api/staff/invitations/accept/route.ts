@@ -146,7 +146,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           error:
-            "This email is already reserved for an organizer account. A separate email is required for staff.",
+            "This email cannot be used because of an account-role conflict.",
         },
         { status: 409 },
       );

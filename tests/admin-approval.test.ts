@@ -28,10 +28,10 @@ test("legacy organizers stay approved while future registrations default to pend
   assert.match(migration, /ALTER COLUMN approval_status SET NOT NULL/i);
 });
 
-test("organizer registration assigns pending status and cannot self-assign an admin role", async () => {
+test("organizer registration assigns pending status and permits the administrator email", async () => {
   const route = await read("src/app/api/auth/register/route.ts");
   assert.match(route, /approvalStatus:\s*"pending"/);
-  assert.match(route, /getConfiguredAdminEmail/);
+  assert.doesNotMatch(route, /getConfiguredAdminEmail|reserved for administrator sign-in/i);
   assert.doesNotMatch(route, /isAdmin\s*:/i);
 });
 

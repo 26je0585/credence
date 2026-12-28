@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -56,4 +57,38 @@ test("does not label unrelated errors as an event-state conflict", () => {
     isEventNotPublishedError({ message: "database unavailable" }),
     false,
   );
+});
+test("allows the configured administrator email to register as an organizer", async () => {
+  const source = await readFile(
+    new URL("../src/app/api/auth/register/route.ts", import.meta.url),
+    "utf8",
+  );
+
+  assert.doesNotMatch(
+    source,
+    /getConfiguredAdminEmail|reserved for administrator sign-in/,
+  );
+  assert.match(source, /approvalStatus:\s*"pending"/);
+});
+
+test("allows an organizer email to be invited as event staff", async () => {
+  const route = await readFile(
+    new URL("../src/app/api/events/id/staff/route.ts", import.meta.url),
+    "utf8",
+  );
+  const migration = await readFile(
+    new URL("../drizzle/0017_allow_organizer_staff_dual_role.sql", import.meta.url),
+    "utf8",
+  );
+
+  assert.doesNotMatch(
+    route,
+    /accountEmailRegistry|emailRole|belongs to an organizer account/,
+  );
+  assert.match(
+    migration,
+    /account_email_registry\.account_type IN \('organizer', 'staff'\)/,
+  );
+  assert.match(migration, /TG_TABLE_NAME = 'staff_invitations'/);
+  assert.match(migration, /SELECT min\(account_type\)/);
 });
