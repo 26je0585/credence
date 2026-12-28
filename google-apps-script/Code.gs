@@ -1,259 +1,610 @@
-/**
- * Credence email webhook for Gmail.
- *
- * Store the same random value used by CREDENCE_EMAIL_SHARED_SECRET in
- * Apps Script > Project Settings > Script Properties as CREDENCE_SHARED_SECRET.
- * Deploy as a web app that executes as the script owner.
- */
+
+const SECRET_PROPERTY = "CREDENCE_SHARED_SECRET";
+
 function doPost(e) {
   try {
-    const payload = JSON.parse(
-      e && e.postData && e.postData.contents
-        ? e.postData.contents
-        : "{}",
-    );
+    const properties = PropertiesService.getScriptProperties();
+    const expectedSecret = properties.getProperty(SECRET_PROPERTY);
 
-    const expectedSecret = PropertiesService
-      .getScriptProperties()
-      .getProperty("CREDENCE_SHARED_SECRET");
-
-    if (!expectedSecret || payload.secret !== expectedSecret) {
-      return jsonResponse({ success: false, error: "Unauthorized" });
-    }
-
-    // The quota endpoint is authenticated and returns only the remaining
-    // recipient allowance; it never accepts or sends an email.
-    if (payload.action === "quota_status") {
+    if (!expectedSecret) {
       return jsonResponse({
-        success: true,
-        remainingRecipients: MailApp.getRemainingDailyQuota(),
+        success: false,
+        error: "Email service is not configured."
       });
     }
 
-    const to = String(payload.to || "").trim();
-    if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
-      return jsonResponse({ success: false, error: "Invalid recipient" });
+    if (!e || !e.postData || !e.postData.contents) {
+      return jsonResponse({
+        success: false,
+        error: "Missing request data."
+      });
     }
 
-    const remainingBeforeSend = MailApp.getRemainingDailyQuota();
-    if (remainingBeforeSend < 1) {
+    const data = JSON.parse(e.postData.contents);
+
+    if (data.secret !== expectedSecret) {
+      return jsonResponse({
+        success: false,
+        error: "Unauthorized request."
+      });
+    }
+
+    const action = String(
+      data.action || data.emailType || "registration_confirmation"
+    );
+
+    // The application checks Gmail quota through this authenticated action.
+    // This response does not send an email or consume the daily quota.
+    if (action === "quota_status") {
+      return jsonResponse({
+        success: true,
+        remainingRecipients: MailApp.getRemainingDailyQuota()
+      });
+    }
+
+    const supportedActions = [
+      "registration_confirmation",
+      "participant_ticket",
+      "checkin_confirmation",
+      "certificate_delivery",
+      "staff_invitation",
+      "staff_assignment"
+    ];
+
+    if (supportedActions.indexOf(action) === -1) {
+      return jsonResponse({
+        success: false,
+        error: "Unknown email action."
+      });
+    }
+
+    // Refuse email sends before calling MailApp when the account has no
+    // remaining daily recipients. The same MailApp service is used to send.
+    const remainingRecipients = MailApp.getRemainingDailyQuota();
+    if (remainingRecipients < 1) {
       return jsonResponse({
         success: false,
         error: "Daily Gmail recipient quota is exhausted.",
-        remainingRecipients: remainingBeforeSend,
+        remainingRecipients: remainingRecipients
       });
     }
 
-    const emailType = payload.emailType || payload.action || "participant_ticket";
-    const email = buildEmail(emailType, payload);
+    if (
+      action === "registration_confirmation" ||
+      action === "participant_ticket"
+    ) {
+      return sendRegistrationEmail(data);
+    }
 
-    MailApp.sendEmail(to, email.subject, email.textBody, {
-      htmlBody: email.htmlBody,
-      name: "Credence Events",
-      inlineImages: email.inlineImages || {},
-      attachments: email.attachments || [],
+    if (action === "checkin_confirmation") {
+      return sendCheckInConfirmationEmail(data);
+    }
+
+    if (action === "certificate_delivery") {
+      return sendCertificateEmail(data);
+    }
+
+    if (action === "staff_invitation") {
+      return sendStaffInvitationEmail(data);
+    }
+
+    if (action === "staff_assignment") {
+      return sendStaffAssignmentEmail(data);
+    }
+
+  } catch (error) {
+    console.error("Email service request failed.");
+
+    return jsonResponse({
+      success: false,
+      error: "Unable to send the email."
+    });
+  }
+}
+
+
+// PARTICIPANT REGISTRATION EMAIL
+function sendRegistrationEmail(data) {
+  const recipient = String(data.to || "").trim();
+  const attendeeName = String(data.attendeeName || "").trim();
+  const eventTitle = String(data.eventTitle || "").trim();
+  const eventDate = String(data.eventDate || "").trim();
+  const venue = String(data.venue || "To be announced").trim();
+  const ticketCode = String(data.ticketCode || "").trim();
+  const qrBase64 = String(data.qrBase64 || "");
+
+  if (
+    !isValidEmail(recipient) ||
+    !attendeeName ||
+    !eventTitle ||
+    !ticketCode ||
+    !qrBase64
+  ) {
+    return jsonResponse({
+      success: false,
+      error: "Invalid registration email request."
+    });
+  }
+
+  if (qrBase64.length > 2000000) {
+    return jsonResponse({
+      success: false,
+      error: "QR image is too large."
+    });
+  }
+
+  const safeName = escapeHtml(attendeeName);
+  const safeTitle = escapeHtml(eventTitle);
+  const safeDate = escapeHtml(eventDate);
+  const safeVenue = escapeHtml(venue);
+  const safeTicketCode = escapeHtml(ticketCode);
+
+  const qrBlob = Utilities.newBlob(
+    Utilities.base64Decode(qrBase64),
+    "image/png",
+    "credence-ticket.png"
+  );
+
+  const subject = "Registration confirmed: " + eventTitle;
+
+  const htmlBody = `
+    <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#172033;">
+      <h1 style="color:#2563eb;">Registration confirmed!</h1>
+      <p>Hello ${safeName},</p>
+      <p>Your registration for <strong>${safeTitle}</strong> was successful.</p>
+
+      <h2>Event details</h2>
+      <p><strong>Date:</strong> ${safeDate}</p>
+      <p><strong>Venue:</strong> ${safeVenue}</p>
+
+      <h2>Your entry ticket</h2>
+      <p>Keep this QR code ready when attending the event.</p>
+
+      <div style="text-align:center;margin:24px 0;">
+        <img src="cid:ticketQrImage"
+             alt="Credence ticket QR code"
+             width="280" height="280">
+      </div>
+
+      <p><strong>Ticket code:</strong></p>
+      <p style="font-family:monospace;word-break:break-all;">
+        ${safeTicketCode}
+      </p>
+
+      <p>Keep this email safe. We look forward to seeing you!</p>
+      <p>— Team Credence</p>
+    </div>
+  `;
+
+  MailApp.sendEmail({
+    to: recipient,
+    subject: subject,
+    body:
+      "Hello " + attendeeName +
+      ", your registration for " + eventTitle +
+      " was successful. Ticket code: " + ticketCode,
+    htmlBody: htmlBody,
+    name: "Credence Student Project",
+    inlineImages: {
+      ticketQrImage: qrBlob
+    }
+  });
+
+  return jsonResponse({
+    success: true,
+    message: "Registration email sent."
+  });
+}
+
+
+// PARTICIPANT CHECK-IN CONFIRMATION EMAIL
+function sendCheckInConfirmationEmail(data) {
+  const recipient = String(data.to || "").trim();
+  const attendeeName = String(data.attendeeName || "").trim();
+  const eventTitle = String(data.eventTitle || "").trim();
+  const eventDate = String(data.eventDate || "").trim();
+  const venue = String(data.venue || "To be announced").trim();
+  const checkInTime = String(data.checkInTime || "").trim();
+
+  if (
+    !isValidEmail(recipient) ||
+    !attendeeName ||
+    !eventTitle ||
+    !checkInTime
+  ) {
+    return jsonResponse({
+      success: false,
+      error: "Invalid check-in confirmation email request."
+    });
+  }
+
+  const safeName = escapeHtml(attendeeName);
+  const safeTitle = escapeHtml(eventTitle);
+  const safeDate = escapeHtml(eventDate);
+  const safeVenue = escapeHtml(venue);
+  const safeCheckInTime = escapeHtml(checkInTime);
+
+  const subject = "Check-in confirmed: " + eventTitle;
+
+  const htmlBody = `
+    <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#172033;">
+      <div style="background:#16a34a;color:white;padding:22px;border-radius:10px 10px 0 0;text-align:center;">
+        <h1 style="margin:0;">Check-in successful!</h1>
+      </div>
+
+      <div style="padding:24px;border:1px solid #e5e7eb;border-radius:0 0 10px 10px;">
+        <p>Hello ${safeName},</p>
+
+        <p>
+          Your check-in for
+          <strong>${safeTitle}</strong>
+          has been successfully confirmed by the event staff.
+        </p>
+
+        <div style="background:#f0fdf4;border:1px solid #bbf7d0;padding:16px;border-radius:8px;margin:20px 0;">
+          <h2 style="color:#15803d;margin-top:0;">Attendance confirmed</h2>
+          <p><strong>Status:</strong> Successfully checked in</p>
+          <p><strong>Check-in time:</strong> ${safeCheckInTime}</p>
+        </div>
+
+        <h2>Event details</h2>
+        <p><strong>Event:</strong> ${safeTitle}</p>
+        <p><strong>Date:</strong> ${safeDate}</p>
+        <p><strong>Venue:</strong> ${safeVenue}</p>
+
+        <p>
+          Your attendance has been recorded in Credence.
+          Please keep this email for your records.
+        </p>
+
+        <p>Thank you for participating!</p>
+        <p>— Team Credence</p>
+      </div>
+    </div>
+  `;
+
+  MailApp.sendEmail({
+    to: recipient,
+    subject: subject,
+    body:
+      "Hello " + attendeeName +
+      ", your check-in for " + eventTitle +
+      " was successfully confirmed by the event staff. " +
+      "Check-in time: " + checkInTime,
+    htmlBody: htmlBody,
+    name: "Credence Student Project"
+  });
+
+  return jsonResponse({
+    success: true,
+    message: "Check-in confirmation email sent."
+  });
+}
+
+
+// CERTIFICATE EMAIL WITH PDF ATTACHMENT
+function sendCertificateEmail(data) {
+  const recipient = String(data.to || "").trim();
+  const attendeeName = String(data.attendeeName || "").trim();
+  const eventTitle = String(data.eventTitle || "").trim();
+  const certificateNumber = String(
+    data.certificateNumber || ""
+  ).trim();
+  const eventDate = String(data.eventDate || "").trim();
+  const venue = String(data.venue || "Not specified").trim();
+  const pdfBase64 = String(data.pdfBase64 || "");
+
+  if (
+    !isValidEmail(recipient) ||
+    !attendeeName ||
+    !eventTitle ||
+    !certificateNumber ||
+    !pdfBase64
+  ) {
+    return jsonResponse({
+      success: false,
+      error: "Invalid certificate email request."
+    });
+  }
+
+  if (pdfBase64.length > 4000000) {
+    return jsonResponse({
+      success: false,
+      error: "Certificate PDF is too large."
+    });
+  }
+
+  try {
+    const safeCertificateNumber = certificateNumber.replace(
+      /[^A-Za-z0-9_-]/g,
+      ""
+    );
+
+    const pdfBytes = Utilities.base64Decode(pdfBase64);
+
+    if (pdfBytes.length === 0) {
+      return jsonResponse({
+        success: false,
+        error: "Certificate PDF is empty."
+      });
+    }
+
+    const attachment = Utilities.newBlob(
+      pdfBytes,
+      "application/pdf",
+      "Credence-Certificate-" + safeCertificateNumber + ".pdf"
+    );
+
+    const safeName = escapeHtml(attendeeName);
+    const safeEvent = escapeHtml(eventTitle);
+    const safeNumber = escapeHtml(certificateNumber);
+    const safeDate = escapeHtml(eventDate);
+    const safeVenue = escapeHtml(venue);
+    const feedbackUrl = String(data.feedbackUrl || "").trim();
+    const safeFeedbackUrl = /^https?:\/\//i.test(feedbackUrl)
+      ? escapeHtml(feedbackUrl)
+      : "";
+    const feedbackHtml = safeFeedbackUrl
+      ? `
+          <p style="margin-top:22px;">
+            <strong>Share your event feedback</strong>
+          </p>
+          <p>
+            We would appreciate your feedback about the event.
+            Use the button below and enter the ticket code from your original
+            Credence ticket email.
+          </p>
+          <div style="text-align:center;margin:24px 0;">
+            <a href="${safeFeedbackUrl}"
+               style="display:inline-block;background:#2563eb;color:#ffffff;
+                      padding:14px 24px;text-decoration:none;border-radius:8px;
+                      font-weight:bold;">
+              Share feedback
+            </a>
+          </div>
+        `
+      : "";
+
+    const subject = "Your Credence Event Certificate";
+
+    const htmlBody = `
+      <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#172033;line-height:1.6;">
+        <div style="background:#2563eb;color:white;padding:24px;text-align:center;border-radius:10px 10px 0 0;">
+          <h1 style="margin:0;">Your certificate is ready!</h1>
+        </div>
+
+        <div style="padding:24px;border:1px solid #e5e7eb;border-radius:0 0 10px 10px;">
+          <p>Hello ${safeName},</p>
+
+          <p>
+            Thank you for participating in
+            <strong>${safeEvent}</strong>.
+          </p>
+
+          <p>Your PDF certificate is attached to this email.</p>
+
+          <div style="background:#eff6ff;padding:16px;border-radius:8px;margin:20px 0;">
+            <p><strong>Certificate ID:</strong> ${safeNumber}</p>
+            <p><strong>Event date:</strong> ${safeDate}</p>
+            <p><strong>Venue:</strong> ${safeVenue}</p>
+          </div>
+
+          ${feedbackHtml}
+
+          <p>Thank you for being part of the event!</p>
+          <p>— Team Credence</p>
+        </div>
+      </div>
+    `;
+
+    MailApp.sendEmail({
+      to: recipient,
+      subject: subject,
+      body:
+        "Hello " + attendeeName +
+        ", your certificate for " + eventTitle +
+        " is attached to this email. Certificate ID: " +
+        certificateNumber +
+        (safeFeedbackUrl
+          ? "\n\nShare your event feedback: " + feedbackUrl +
+            "\nEnter the ticket code from your original Credence ticket email."
+          : ""),
+      htmlBody: htmlBody,
+      attachments: [attachment],
+      name: "Credence Student Project"
     });
 
     return jsonResponse({
       success: true,
-      remainingRecipients: MailApp.getRemainingDailyQuota(),
+      message: "Certificate email sent successfully."
     });
+
   } catch (error) {
-    console.error("Credence email webhook failed.");
-    return jsonResponse({ success: false, error: "Email could not be sent" });
+    console.error("Certificate email request failed.");
+
+    return jsonResponse({
+      success: false,
+      error: "Unable to send certificate email."
+    });
   }
 }
 
-function buildEmail(emailType, payload) {
-  const attendeeName = String(payload.attendeeName || "there");
-  const eventTitle = plainText(payload.eventTitle || "Your event");
-  const htmlEventTitle = safeText(eventTitle);
-  const eventDate = plainText(payload.eventDate || "To be announced");
-  const htmlEventDate = safeText(eventDate);
-  const venue = plainText(payload.venue || "To be announced");
-  const htmlVenue = safeText(venue);
 
-  if (emailType === "staff_invitation") {
-    const organizerName = plainText(payload.organizerName || "The event organizer");
-    const htmlOrganizerName = safeText(organizerName);
-    const invitationLink = plainText(payload.staffInvitationLink || "");
-    const htmlInvitationLink = safeAttribute(invitationLink);
-    const expiry = plainText(payload.invitationExpiresAt || "24 hours from issue");
-    const htmlExpiry = safeText(expiry);
+// STAFF INVITATION EMAIL
+function sendStaffInvitationEmail(data) {
+  const recipient = String(data.to || "").trim();
+  const eventTitle = String(data.eventTitle || "").trim();
+  const eventDate = String(data.eventDate || "").trim();
+  const organizerName = String(data.organizerName || "Event organizer").trim();
+  const invitationLink = String(data.staffInvitationLink || "").trim();
+  const expiresAt = String(data.invitationExpiresAt || "").trim();
 
-    return {
-      subject: "Invitation to join the event staff — " + eventTitle,
-      textBody:
-        "Hello,\n\n" + organizerName + " invited you to help manage " + eventTitle +
-        ".\nEvent date: " + eventDate + "\n\nAccept your invitation: " + invitationLink +
-        "\n\nThis invitation expires at: " + expiry +
-        "\n\nIf you were not expecting this invitation, you can ignore this email.",
-      htmlBody: shell(
-        "Staff invitation",
-        "Hello " + attendeeName + ",",
-        "<p>" + htmlOrganizerName + " invited you to help manage <strong>" + htmlEventTitle +
-          "</strong>.</p><p><strong>Event date:</strong> " + htmlEventDate +
-          "</p><p><a href=\"" + htmlInvitationLink +
-          "\" style=\"display:inline-block;padding:12px 18px;border-radius:9px;background:#6d55cc;color:#fff;text-decoration:none;font-weight:700\">Accept invitation</a></p><p>This link expires at " + htmlExpiry +
-          ". If you were not expecting this invitation, you can ignore this email.</p>",
-      ),
+  if (
+    !isValidEmail(recipient) ||
+    !eventTitle ||
+    !invitationLink ||
+    !/^https?:\/\//i.test(invitationLink)
+  ) {
+    return jsonResponse({
+      success: false,
+      error: "Invalid staff invitation request."
+    });
+  }
+
+  const safeTitle = escapeHtml(eventTitle);
+  const safeDate = escapeHtml(eventDate);
+  const safeOrganizer = escapeHtml(organizerName);
+  const safeLink = escapeHtml(invitationLink);
+  const safeExpiry = escapeHtml(
+    expiresAt ? new Date(expiresAt).toLocaleString("en-IN") : "Within 24 hours"
+  );
+
+  const subject = "You're invited to join the event staff - " + eventTitle;
+
+  const htmlBody = `
+    <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#172033;">
+      <h1 style="color:#6d28d9;">You're invited to join the event staff!</h1>
+
+      <p>Hello,</p>
+
+      <p>
+        <strong>${safeOrganizer}</strong> has invited you to work as
+        an event staff member for <strong>${safeTitle}</strong>.
+      </p>
+
+      <h2>Event details</h2>
+      <p><strong>Event:</strong> ${safeTitle}</p>
+      <p><strong>Date:</strong> ${safeDate}</p>
+
+      <p>
+        To accept this invitation, create your Credence staff account
+        using the button below.
+      </p>
+
+      <div style="text-align:center;margin:28px 0;">
+        <a href="${safeLink}"
+           style="display:inline-block;background:#6d28d9;color:#ffffff;
+                  padding:14px 24px;text-decoration:none;border-radius:8px;
+                  font-weight:bold;">
+          Create staff account
+        </a>
+      </div>
+
+      <p>
+        This invitation expires at <strong>${safeExpiry}</strong>
+        and can only be used once.
+      </p>
+
+      <p>
+        If you were not expecting this invitation, you can ignore this email.
+      </p>
+
+      <p>— Team Credence</p>
+    </div>
+  `;
+
+  MailApp.sendEmail({
+    to: recipient,
+    subject: subject,
+    body:
+      "You have been invited to join the staff for " + eventTitle +
+      ". Create your account using this link: " + invitationLink,
+    htmlBody: htmlBody,
+    name: "Credence Student Project"
+  });
+
+  return jsonResponse({
+    success: true,
+    message: "Staff invitation email sent."
+  });
+}
+
+
+// STAFF ASSIGNMENT EMAIL
+function sendStaffAssignmentEmail(data) {
+  const recipient = String(data.to || "").trim();
+  const eventTitle = String(data.eventTitle || "").trim();
+  const eventDate = String(data.eventDate || "").trim();
+  const organizerName = String(data.organizerName || "Event organizer").trim();
+
+  if (
+    !isValidEmail(recipient) ||
+    !eventTitle
+  ) {
+    return jsonResponse({
+      success: false,
+      error: "Invalid staff assignment email request."
+    });
+  }
+
+  const safeTitle = escapeHtml(eventTitle);
+  const safeDate = escapeHtml(eventDate);
+  const safeOrganizer = escapeHtml(organizerName);
+
+  const subject = "New event staff assignment: " + eventTitle;
+
+  const htmlBody = `
+    <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#172033;">
+      <h1 style="color:#6d28d9;">New event assignment</h1>
+
+      <p>Hello,</p>
+
+      <p>
+        <strong>${safeOrganizer}</strong> has assigned your existing
+        Credence staff account to another event.
+      </p>
+
+      <h2>Event details</h2>
+      <p><strong>Event:</strong> ${safeTitle}</p>
+      <p><strong>Date:</strong> ${safeDate}</p>
+
+      <p>
+        Sign in to your existing Credence staff account to see this event
+        and access its check-in page.
+      </p>
+
+      <p>— Team Credence</p>
+    </div>
+  `;
+
+  MailApp.sendEmail({
+    to: recipient,
+    subject: subject,
+    body:
+      "Your existing Credence staff account has been assigned to " +
+      eventTitle + ". Sign in to access the event.",
+    htmlBody: htmlBody,
+    name: "Credence Student Project"
+  });
+
+  return jsonResponse({
+    success: true,
+    message: "Staff assignment email sent."
+  });
+}
+
+
+// UTILITIES
+function isValidEmail(email) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, function(character) {
+    const entities = {
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;"
     };
-  }
 
-  if (emailType === "staff_assignment") {
-    const organizerName = plainText(payload.organizerName || "The event organizer");
-    const htmlOrganizerName = safeText(organizerName);
-    return {
-      subject: "You have been assigned to " + eventTitle,
-      textBody:
-        "Hello " + attendeeName + ",\n\n" + organizerName +
-        " assigned you to help with " + eventTitle + ".\nEvent date: " + eventDate +
-        "\nVenue: " + venue + "\n\nSign in to your Credence staff account to view the event.",
-      htmlBody: shell(
-        "Staff assignment",
-        "Hello " + attendeeName + ",",
-        "<p>You have been assigned to help with <strong>" + htmlEventTitle +
-          "</strong>.</p><p><strong>Event date:</strong> " + htmlEventDate +
-          "<br><strong>Venue:</strong> " + htmlVenue +
-          "</p><p>Sign in to your Credence staff account to view the event.</p>",
-      ),
-    };
-  }
-
-  if (emailType === "checkin_confirmation") {
-    const checkInTime = plainText(payload.checkInTime || "Just now");
-    const htmlCheckInTime = safeText(checkInTime);
-    return {
-      subject: "Check-in confirmed — " + eventTitle,
-      textBody:
-        "Hello " + attendeeName + ",\n\nYour check-in for " + eventTitle +
-        " has been confirmed.\nEvent date: " + eventDate + "\nVenue: " + venue +
-        "\nCheck-in time: " + checkInTime + "\n\nThank you for attending.",
-      htmlBody: shell(
-        "Check-in confirmed",
-        "Hello " + attendeeName + ",",
-        "<p>Your check-in for <strong>" + htmlEventTitle +
-          "</strong> has been confirmed.</p><p><strong>Event date:</strong> " + htmlEventDate +
-          "<br><strong>Venue:</strong> " + htmlVenue +
-          "<br><strong>Check-in time:</strong> " + htmlCheckInTime +
-          "</p><p>Thank you for attending.</p>",
-      ),
-    };
-  }
-
-  if (emailType === "certificate_delivery") {
-    const certificateNumber = plainText(payload.certificateNumber || "");
-    const htmlCertificateNumber = safeText(certificateNumber);
-    const feedbackUrl = plainText(payload.feedbackUrl || "");
-    const hasFeedbackUrl = /^https?:\/\//i.test(feedbackUrl);
-    const htmlFeedbackUrl = safeAttribute(feedbackUrl);
-    const feedbackText = hasFeedbackUrl
-      ? "\n\nShare your experience: " + feedbackUrl +
-        "\nOpen the link and enter the ticket code from your original Credence ticket email to submit your rating and feedback."
-      : "";
-    const feedbackHtml = hasFeedbackUrl
-      ? "<p style=\"margin-top:24px\"><strong>Share your experience</strong></p><p>We would appreciate your feedback to help improve future events. Open the link below and enter the ticket code from your original Credence ticket email.</p><p><a href=\"" + htmlFeedbackUrl + "\" style=\"display:inline-block;padding:12px 18px;border-radius:9px;background:#6d55cc;color:#fff;text-decoration:none;font-weight:700\">Submit event feedback</a></p>"
-      : "";
-    const pdfBytes = Utilities.base64Decode(String(payload.pdfBase64 || ""));
-    if (!pdfBytes.length) {
-      throw new Error("Certificate PDF attachment is missing.");
-    }
-
-    const certificatePdf = Utilities.newBlob(
-      pdfBytes,
-      "application/pdf",
-      "Credence-Certificate-" + certificateNumber + ".pdf",
-    );
-
-    return {
-      subject: "Your participation certificate — " + eventTitle,
-      textBody:
-        "Hello " + attendeeName + ",\n\nYour participation certificate for " +
-        eventTitle + " is attached to this email.\nCertificate ID: " +
-        certificateNumber + "\nEvent date: " + eventDate +
-        "\n\nYou can verify the certificate using the QR code printed on it." +
-        feedbackText,
-      htmlBody: shell(
-        "Your certificate is ready",
-        "Hello " + attendeeName + ",",
-        "<p>Your participation certificate for <strong>" + htmlEventTitle +
-          "</strong> is attached.</p><p><strong>Certificate ID:</strong> " +
-          htmlCertificateNumber + "<br><strong>Event date:</strong> " + htmlEventDate +
-          "</p><p>Use the QR code on the certificate to verify it.</p>" + feedbackHtml,
-      ),
-      attachments: [certificatePdf],
-    };
-  }
-
-  // The participant ticket request does not set emailType. This is the default.
-  const ticketCode = plainText(payload.ticketCode || "");
-  const htmlTicketCode = safeText(ticketCode);
-  const qrBase64 = String(payload.qrBase64 || "");
-  const inlineImages = {};
-  let qrHtml = "";
-
-  if (qrBase64) {
-    const qrBlob = Utilities.newBlob(
-      Utilities.base64Decode(qrBase64),
-      "image/png",
-      "credence-ticket-qr.png",
-    );
-    inlineImages.ticketQr = qrBlob;
-    qrHtml = "<p style=\"text-align:center\"><img src=\"cid:ticketQr\" alt=\"Ticket QR code\" width=\"220\" height=\"220\"></p>";
-  }
-
-  return {
-    subject: "Your event ticket — " + eventTitle,
-    textBody:
-      "Hello " + attendeeName + ",\n\nYour registration for " + eventTitle +
-      " is confirmed.\nEvent date: " + eventDate + "\nVenue: " + venue +
-      "\nTicket code: " + ticketCode +
-      "\n\nKeep this code safe and present the QR code at check-in.",
-    htmlBody: shell(
-      "Your event ticket",
-      "Hello " + attendeeName + ",",
-      "<p>Your registration for <strong>" + htmlEventTitle +
-        "</strong> is confirmed.</p><p><strong>Event date:</strong> " + htmlEventDate +
-        "<br><strong>Venue:</strong> " + htmlVenue +
-        "</p>" + qrHtml +
-        "<p><strong>Ticket code:</strong><br><span style=\"font-family:monospace;word-break:break-all\">" + htmlTicketCode +
-        "</span></p><p>Keep this code safe and present your QR code at check-in.</p>",
-    ),
-    inlineImages: inlineImages,
-  };
+    return entities[character];
+  });
 }
 
-function shell(heading, greeting, content) {
-  return "<!doctype html><html><body style=\"margin:0;padding:24px;background:#f5f6fb;font-family:Arial,sans-serif;color:#172033\">" +
-    "<div style=\"max-width:600px;margin:0 auto;padding:28px;border:1px solid #e4e7ef;border-radius:16px;background:#fff\">" +
-    "<p style=\"margin:0 0 18px;color:#6d55cc;font-weight:800;letter-spacing:2px\">CREDENCE</p>" +
-    "<h1 style=\"font-size:22px;margin:0 0 20px\">" + safeText(heading) + "</h1>" +
-    "<p>" + safeText(greeting) + "</p>" + content +
-    "<p style=\"margin-top:28px;color:#667085;font-size:12px\">This is an automated message from Credence.</p>" +
-    "</div></body></html>";
-}
-
-// Subjects and plain-text bodies must not contain HTML codes or injected lines.
-function plainText(value) {
-  return String(value).replace(/[\r\n]+/g, " ");
-}
-
-function safeText(value) {
-  return String(value)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/\"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function safeAttribute(value) {
-  const text = safeText(value);
-  return /^https?:\/\//i.test(String(value || "")) ? text : "#";
-}
-
-function jsonResponse(value) {
+function jsonResponse(data) {
   return ContentService
-    .createTextOutput(JSON.stringify(value))
+    .createTextOutput(JSON.stringify(data))
     .setMimeType(ContentService.MimeType.JSON);
 }

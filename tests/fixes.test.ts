@@ -97,23 +97,50 @@ test("release checklist includes organizer approval and the latest migration", a
   assert.match(checklist, /pending until the administrator approves/i);
 });
 
-test("ticket email escapes HTML but not the subject or plain text", async () => {
+test("ticket email preserves the separate template and safely escapes HTML", async () => {
   const source = await readFile("google-apps-script/Code.gs", "utf8");
-  const context: Record<string, unknown> = {};
+  const sent: Array<Record<string, unknown>> = [];
+  const context: Record<string, unknown> = {
+    PropertiesService: {
+      getScriptProperties: () => ({ getProperty: () => "test-secret" }),
+    },
+    MailApp: {
+      getRemainingDailyQuota: () => 10,
+      sendEmail: (message: Record<string, unknown>) => { sent.push(message); },
+    },
+    Utilities: {
+      base64Decode: () => new Uint8Array([1]),
+      newBlob: (bytes: Uint8Array, contentType: string, name: string) => ({ bytes, contentType, name }),
+    },
+    ContentService: {
+      MimeType: { JSON: "application/json" },
+      createTextOutput: (text: string) => ({
+        text,
+        setMimeType() { return this; },
+      }),
+    },
+  };
   vm.createContext(context);
   vm.runInContext(source, context);
 
-  const build = context.buildEmail as (type: string, payload: object) => {
-    subject: string;
-    textBody: string;
-    htmlBody: string;
-  };
-  const email = build("participant_ticket", { eventTitle: "Founder's <Day>" });
+  const doPost = context.doPost as (event: { postData: { contents: string } }) => { text: string };
+  const response = doPost({ postData: { contents: JSON.stringify({
+    secret: "test-secret",
+    to: "person@example.com",
+    attendeeName: "Test Person",
+    eventTitle: "Founder's <Day>",
+    eventDate: "December 28, 2026",
+    venue: "Main Hall",
+    ticketCode: "TICKET-123",
+    qrBase64: "AQ==",
+  }) } });
 
-  assert.ok(email.subject.endsWith("Founder's <Day>"));
-  assert.ok(email.textBody.includes("Founder's <Day>"));
-  assert.ok(email.htmlBody.includes("Founder&#39;s &lt;Day&gt;"));
-  assert.ok(!email.htmlBody.includes("<Day>"));
+  assert.equal(JSON.parse(response.text).success, true);
+  assert.equal(sent.length, 1);
+  assert.ok(String(sent[0].subject).includes("Founder's <Day>"));
+  assert.ok(String(sent[0].body).includes("Founder's <Day>"));
+  assert.ok(String(sent[0].htmlBody).includes("Founder&#39;s &lt;Day&gt;"));
+  assert.ok(!String(sent[0].htmlBody).includes("<Day>"));
 });
 
 test("Apps Script exposes remaining daily quota only after shared-secret validation", async () => {
@@ -181,7 +208,7 @@ test("event integrity migration enforces event date ordering", async () => {
   assert.equal((sql.match(/CHECK \([^;]+\) NOT VALID;/g) || []).length, 2);
 });
 
-test("Apps Script sends through MailApp after checking daily quota", async () => {
+test("Apps Script sends a valid participant ticket through MailApp after checking quota", async () => {
   const source = await readFile("google-apps-script/Code.gs", "utf8");
   let sendCount = 0;
   let remaining = 8;
@@ -196,6 +223,10 @@ test("Apps Script sends through MailApp after checking daily quota", async () =>
         remaining -= 1;
       },
     },
+    Utilities: {
+      base64Decode: () => new Uint8Array([1]),
+      newBlob: (bytes: Uint8Array, contentType: string, name: string) => ({ bytes, contentType, name }),
+    },
     ContentService: {
       MimeType: { JSON: "application/json" },
       createTextOutput: (text: string) => ({
@@ -208,14 +239,22 @@ test("Apps Script sends through MailApp after checking daily quota", async () =>
   vm.runInContext(source, context);
 
   const doPost = context.doPost as (event: { postData: { contents: string } }) => { text: string };
-  const result = doPost({ postData: { contents: JSON.stringify({ secret: "test-secret", to: "person@example.com", eventTitle: "Test" }) } });
+  const result = doPost({ postData: { contents: JSON.stringify({
+    secret: "test-secret",
+    to: "person@example.com",
+    attendeeName: "Test Person",
+    eventTitle: "Test Event",
+    eventDate: "December 28, 2026",
+    venue: "Main Hall",
+    ticketCode: "TICKET-123",
+    qrBase64: "AQ==",
+  }) } });
   const body = JSON.parse(result.text);
 
   assert.equal(body.success, true);
-  assert.equal(body.remainingRecipients, 7);
+  assert.equal(remaining, 7);
   assert.equal(sendCount, 1);
 });
-
 
 test("failed-login counters are scoped to account and address", () => {
   const firstAddress = new Request("https://credence.test/login", {
@@ -337,31 +376,50 @@ test("published events support safe end-time extension and scheduled closure", a
 
 test("certificate delivery email includes the feedback URL in the email body", async () => {
   const source = await readFile("google-apps-script/Code.gs", "utf8");
+  const sent: Array<Record<string, unknown>> = [];
   const context: Record<string, unknown> = {
+    PropertiesService: {
+      getScriptProperties: () => ({ getProperty: () => "test-secret" }),
+    },
+    MailApp: {
+      getRemainingDailyQuota: () => 10,
+      sendEmail: (message: Record<string, unknown>) => { sent.push(message); },
+    },
     Utilities: {
       base64Decode: () => new Uint8Array([1]),
       newBlob: (bytes: Uint8Array, contentType: string, name: string) => ({ bytes, contentType, name }),
+    },
+    ContentService: {
+      MimeType: { JSON: "application/json" },
+      createTextOutput: (text: string) => ({
+        text,
+        setMimeType() { return this; },
+      }),
     },
   };
   vm.createContext(context);
   vm.runInContext(source, context);
 
-  const build = context.buildEmail as (type: string, payload: object) => {
-    textBody: string;
-    htmlBody: string;
-    attachments: unknown[];
-  };
+  const doPost = context.doPost as (event: { postData: { contents: string } }) => { text: string };
   const feedbackUrl = "https://credence-psi.vercel.app/events/sample-event/feedback";
-  const email = build("certificate_delivery", {
+  const result = doPost({ postData: { contents: JSON.stringify({
+    secret: "test-secret",
+    emailType: "certificate_delivery",
+    to: "person@example.com",
+    attendeeName: "Test Person",
     eventTitle: "College Tech Fest",
+    eventDate: "December 28, 2026",
+    venue: "Main Hall",
     certificateNumber: "CRD-123",
     pdfBase64: "AQ==",
     feedbackUrl,
-  });
+  }) } });
 
-  assert.ok(email.textBody.includes(feedbackUrl));
-  assert.ok(email.textBody.includes("ticket code from your original Credence ticket email"));
-  assert.ok(email.htmlBody.includes(`href="${feedbackUrl}"`));
-  assert.ok(email.htmlBody.includes("Submit event feedback"));
-  assert.equal(email.attachments.length, 1);
+  assert.equal(JSON.parse(result.text).success, true);
+  assert.equal(sent.length, 1);
+  assert.ok(String(sent[0].body).includes(feedbackUrl));
+  assert.ok(String(sent[0].body).includes("ticket code from your original Credence ticket email"));
+  assert.ok(String(sent[0].htmlBody).includes("href=\"" + feedbackUrl + "\""));
+  assert.ok(String(sent[0].htmlBody).includes("Share feedback"));
+  assert.equal((sent[0].attachments as unknown[]).length, 1);
 });
