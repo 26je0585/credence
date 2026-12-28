@@ -419,6 +419,7 @@ export default function EventsDashboard() {
   const [extensionEventId, setExtensionEventId] = useState<string | null>(null);
   const [extensionEndAt, setExtensionEndAt] = useState("");
   const [savingExtension, setSavingExtension] = useState(false);
+  const extensionFormRef = useRef<HTMLFormElement | null>(null);
 
   const [busyEventAction, setBusyEventAction] =
     useState<string | null>(null);
@@ -576,6 +577,19 @@ export default function EventsDashboard() {
     const timeout = window.setTimeout(() => setNotice(""), 4500);
     return () => window.clearTimeout(timeout);
   }, [notice]);
+
+  useEffect(() => {
+    if (!extensionEventId) return;
+
+    const frame = window.requestAnimationFrame(() => {
+      extensionFormRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      });
+    });
+
+    return () => window.cancelAnimationFrame(frame);
+  }, [extensionEventId]);
 
   function updateCreateForm(
     field: keyof EventFormValues,
@@ -1192,8 +1206,9 @@ export default function EventsDashboard() {
 
                   {extensionEventId === event.id && (
                     <form
+                      ref={extensionFormRef}
                       onSubmit={(formEvent) => handleExtendEvent(formEvent, event)}
-                      className="mt-6 space-y-4 rounded-xl border border-violet-100 bg-violet-50/50 p-5"
+                      className="mt-6 scroll-mt-24 space-y-4 rounded-xl border border-violet-100 bg-violet-50/50 p-5"
                     >
                       <div>
                         <h4 className="font-bold text-slate-900">Extend event end time</h4>

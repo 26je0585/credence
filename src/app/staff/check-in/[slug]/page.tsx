@@ -1,10 +1,10 @@
 
 import Link from "next/link";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
 
 import { db } from "@/db";
-import { events, eventStaff } from "@/db/schema";
+import { checkInVerifications, checkIns, events, eventStaff, registrations } from "@/db/schema";
 import { getCurrentStaff } from "@/lib/staff-auth";
 import StaffCheckInPanel from "../../staff-check-in-panel";
 import StaffLogoutButton from "../../staff-logout-button";
@@ -49,6 +49,27 @@ export default async function StaffEventCheckInPage({
     redirect("/staff");
   }
 
+  const disputedCheckIns = await db
+    .select({
+      id: checkInVerifications.id,
+      attendeeName: registrations.attendeeName,
+      checkedInAt: checkIns.checkedInAt,
+      respondedAt: checkInVerifications.respondedAt,
+    })
+    .from(checkInVerifications)
+    .innerJoin(checkIns, eq(checkInVerifications.checkInId, checkIns.id))
+    .innerJoin(eventStaff, eq(checkIns.staffMemberId, eventStaff.id))
+    .innerJoin(registrations, eq(checkIns.registrationId, registrations.id))
+    .where(
+      and(
+        eq(checkIns.eventId, assignment.id),
+        eq(eventStaff.staffAccountId, staff.id),
+        eq(checkInVerifications.response, "disputed"),
+      ),
+    )
+    .orderBy(desc(checkInVerifications.respondedAt))
+    .limit(10);
+
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-8 text-slate-900 sm:px-6">
       <StaffAutoRefresh />
@@ -73,6 +94,26 @@ export default async function StaffEventCheckInPage({
         >
           ← Back to assigned events
         </Link>
+
+        {disputedCheckIns.length > 0 && (
+          <section className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-5" aria-labelledby="event-check-in-alerts">
+            <h2 id="event-check-in-alerts" className="font-bold text-amber-950">
+              Participant check-in alerts ({disputedCheckIns.length})
+            </h2>
+            <p className="mt-2 text-sm text-amber-900">
+              A participant reported that a check-in processed through your account was not theirs. The attendance record remains unchanged while the organizer reviews it.
+            </p>
+            <div className="mt-3 space-y-2">
+              {disputedCheckIns.map((item) => (
+                <article key={item.id} className="rounded-lg border border-amber-200 bg-white p-3">
+                  <p className="font-semibold text-slate-900">{item.attendeeName}</p>
+                  <p className="mt-1 text-xs text-slate-600">Checked in: {new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }).format(item.checkedInAt)}</p>
+                  {item.respondedAt && <p className="mt-1 text-xs font-medium text-amber-800">Reported: {new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }).format(item.respondedAt)}</p>}
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
 
         {assignment.status === "published" ? (
           <StaffCheckInPanel

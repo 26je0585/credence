@@ -4,7 +4,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
 
 import { db } from "@/db";
-import { events, eventStaff } from "@/db/schema";
+import { checkInVerifications, checkIns, events, eventStaff, registrations } from "@/db/schema";
 import { getCurrentStaff } from "@/lib/staff-auth";
 import StaffLogoutButton from "./staff-logout-button";
 import StaffAutoRefresh from "./auto-refresh";
@@ -25,6 +25,28 @@ export default async function StaffDashboardPage() {
   if (!staff) {
     redirect("/staff/login");
   }
+
+  const disputedCheckIns = await db
+    .select({
+      id: checkInVerifications.id,
+      attendeeName: registrations.attendeeName,
+      eventTitle: events.title,
+      checkedInAt: checkIns.checkedInAt,
+      respondedAt: checkInVerifications.respondedAt,
+    })
+    .from(checkInVerifications)
+    .innerJoin(checkIns, eq(checkInVerifications.checkInId, checkIns.id))
+    .innerJoin(eventStaff, eq(checkIns.staffMemberId, eventStaff.id))
+    .innerJoin(events, eq(checkIns.eventId, events.id))
+    .innerJoin(registrations, eq(checkIns.registrationId, registrations.id))
+    .where(
+      and(
+        eq(eventStaff.staffAccountId, staff.id),
+        eq(checkInVerifications.response, "disputed"),
+      ),
+    )
+    .orderBy(desc(checkInVerifications.respondedAt))
+    .limit(20);
 
   const assignedEvents = await db
     .select({
@@ -70,6 +92,30 @@ export default async function StaffDashboardPage() {
 
           <StaffLogoutButton />
         </header>
+
+        {disputedCheckIns.length > 0 && (
+          <section className="mt-8 rounded-xl border border-amber-200 bg-amber-50 p-5" aria-labelledby="check-in-alerts-heading">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 id="check-in-alerts-heading" className="text-lg font-bold text-amber-950">
+                Participant check-in alerts
+              </h2>
+              <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-900">
+                {disputedCheckIns.length} {disputedCheckIns.length === 1 ? "report" : "reports"}
+              </span>
+            </div>
+            <p className="mt-2 text-sm text-amber-900">A participant reported that a check-in processed through your staff assignment was not theirs. Attendance remains recorded while the organizer reviews it.</p>
+            <div className="mt-4 space-y-3">
+              {disputedCheckIns.map((item) => (
+                <article key={item.id} className="rounded-lg border border-amber-200 bg-white p-4">
+                  <p className="font-semibold text-slate-900">{item.attendeeName}</p>
+                  <p className="mt-1 text-sm text-slate-700">{item.eventTitle}</p>
+                  <p className="mt-2 text-xs text-slate-500">Check-in: {formatDate(item.checkedInAt)}</p>
+                  {item.respondedAt && <p className="mt-1 text-xs font-medium text-amber-800">Reported: {formatDate(item.respondedAt)}</p>}
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
 
         <section className="mt-8">
           <h2 className="text-xl font-bold">

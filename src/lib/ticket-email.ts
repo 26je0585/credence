@@ -20,6 +20,8 @@ type ParticipantCheckInEmailInput = {
   eventStartsAt: Date;
   venue: string | null;
   checkedInAt: Date;
+  confirmationUrl: string;
+  disputeUrl: string;
 };
 
 type ParticipantCertificateEmailInput = {
@@ -194,6 +196,8 @@ export async function sendParticipantCheckInEmail(
         eventDate,
         venue: input.venue ?? "To be announced",
         checkInTime,
+        confirmationUrl: input.confirmationUrl,
+        disputeUrl: input.disputeUrl,
       }),
     });
 

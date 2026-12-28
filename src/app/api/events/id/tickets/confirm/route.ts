@@ -6,12 +6,13 @@ import {
   gt,
   isNull,
 } from "drizzle-orm";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 
 import { db } from "@/db";
 import {
   checkIns,
+  checkInVerifications,
   events,
   eventStaff,
   registrations,
@@ -189,20 +190,73 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Send the email only after the database confirms successful check-in.
-    // Email failure does not undo the successful check-in.
-    const emailSent = await sendParticipantCheckInEmail({
-      to: registration.attendeeEmail,
-      attendeeName: registration.attendeeName,
-      eventTitle: event.title,
-      eventStartsAt: event.startsAt,
-      venue: event.venue,
-      checkedInAt: createdCheckIn.checkedInAt,
-    });
+    // The attendance record is authoritative. Create a separate, one-use
+    // participant response token; failure here must never undo check-in.
+    const participantToken = randomBytes(32).toString("hex");
+    const participantTokenHash = createHash("sha256")
+      .update(participantToken)
+      .digest("hex");
+    const participantTokenExpiresAt = new Date(
+      now.getTime() + 30 * 24 * 60 * 60 * 1000,
+    );
+
+    let confirmationUrl: string | null = null;
+    let disputeUrl: string | null = null;
+
+    try {
+      await db.insert(checkInVerifications).values({
+        checkInId: createdCheckIn.id,
+        tokenHash: participantTokenHash,
+        expiresAt: participantTokenExpiresAt,
+      });
+
+      const configuredAppUrl =
+        process.env.CREDENCE_APP_URL ||
+        process.env.NEXT_PUBLIC_CREDENCE_APP_URL ||
+        "https://credence-psi.vercel.app";
+      let publicOrigin = "https://credence-psi.vercel.app";
+      try {
+        const configuredUrl = new URL(configuredAppUrl);
+        if (configuredUrl.protocol === "https:" && !configuredUrl.username && !configuredUrl.password) {
+          publicOrigin = configuredUrl.origin;
+        }
+      } catch {
+        // Use the trusted production fallback when the setting is malformed.
+      }
+      const verificationPage = new URL("/check-in/verify", publicOrigin);
+      verificationPage.searchParams.set("token", participantToken);
+
+      const confirmedLink = new URL(verificationPage.toString());
+      confirmedLink.searchParams.set("choice", "confirmed");
+      const disputedLink = new URL(verificationPage.toString());
+      disputedLink.searchParams.set("choice", "disputed");
+
+      confirmationUrl = confirmedLink.toString();
+      disputeUrl = disputedLink.toString();
+    } catch (error) {
+      logSafeError("Unable to prepare participant check-in verification", error);
+    }
+
+    // Reuse the existing single check-in email. No reminder email is sent,
+    // and no response leaves the successful attendance record unchanged.
+    const emailSent = confirmationUrl && disputeUrl
+      ? await sendParticipantCheckInEmail({
+          to: registration.attendeeEmail,
+          attendeeName: registration.attendeeName,
+          eventTitle: event.title,
+          eventStartsAt: event.startsAt,
+          venue: event.venue,
+          checkedInAt: createdCheckIn.checkedInAt,
+          confirmationUrl,
+          disputeUrl,
+        })
+      : false;
 
     return NextResponse.json(
       {
-        message: "Participant checked in successfully.",
+        message: emailSent
+          ? "Participant checked in successfully. Confirmation email sent."
+          : "Participant checked in successfully, but the confirmation email could not be sent.",
         emailSent,
         participant: {
           name: registration.attendeeName,

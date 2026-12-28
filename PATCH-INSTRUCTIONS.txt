@@ -1,0 +1,64 @@
+CREDENCE PATCH: PARTICIPANT CHECK-IN VERIFICATION + DASHBOARD IMPROVEMENTS
+
+This patch was built from the local Credence ZIP you supplied. It preserves your local Extend Event implementation and adds smooth scrolling to its form.
+
+FILES
+- Adds migration 0018_participant_checkin_verification.sql and its Drizzle journal entry.
+- Adds the participant confirmation page and POST response API.
+- Updates the existing post-check-in email in ticket-email.ts and Google Apps Script Code.gs.
+- Adds organizer and responsible-staff dispute alerts.
+- Keeps the Active / Revoked ticket badge and removes the redundant ticket explanations.
+- Adds tests and updates the release checklist/README.
+
+APPLY ON WINDOWS POWERSHELL
+1. Close the Credence dev server and VS Code tabs that are editing the affected files.
+2. Make sure your current local work is committed or backed up.
+3. Download this ZIP to your Downloads folder and run:
+
+   $Project = "C:\Users\hp\vsfiles\credence"
+   $Patch = Join-Path $env:USERPROFILE "Downloads\credence-checkin-verification-patch.zip"
+   Expand-Archive -LiteralPath $Patch -DestinationPath $Project -Force -ErrorAction Stop
+
+4. From the project folder, run these checks:
+
+   cd C:\Users\hp\vsfiles\credence
+   npm test
+   if ($LASTEXITCODE -ne 0) { throw "Tests failed." }
+   npm run lint
+   if ($LASTEXITCODE -ne 0) { throw "Lint failed." }
+   npx tsc --noEmit
+   if ($LASTEXITCODE -ne 0) { throw "TypeScript check failed." }
+   npm run build
+   if ($LASTEXITCODE -ne 0) { throw "Build failed." }
+   npx drizzle-kit check
+   if ($LASTEXITCODE -ne 0) { throw "Drizzle migration check failed." }
+
+DATABASE MIGRATION
+- Review drizzle/0018_participant_checkin_verification.sql.
+- Confirm DATABASE_URL_UNPOOLED in your local .env.local points to the intended Neon database.
+- Then apply the migration:
+
+   npx drizzle-kit migrate
+   if ($LASTEXITCODE -ne 0) { throw "Database migration failed." }
+
+Do not run the migration against a database you have not verified.
+
+GOOGLE APPS SCRIPT
+- Open the Google Apps Script project used by CREDENCE_EMAIL_WEBHOOK_URL.
+- Replace the contents of Code.gs with the patched google-apps-script/Code.gs file.
+- Keep the existing CREDENCE_SHARED_SECRET Script Property unchanged.
+- Save, then Deploy > Manage deployments > Edit the existing Web App deployment > select New version > Deploy.
+- Keep the existing deployment URL so CREDENCE_EMAIL_WEBHOOK_URL does not need to change.
+
+VERCEL
+- Ensure the production CREDENCE_APP_URL environment variable is your public HTTPS Credence origin (for example, https://credence-psi.vercel.app). The code falls back to that production origin if the configured value is not HTTPS.
+- Deploy the application only after the database migration and Apps Script version have been updated.
+
+BEHAVIOR
+- A successful check-in sends one email using the existing check-in email action; it does not send extra reminder or alert emails.
+- Email buttons open a confirmation page. Opening a link does not submit the response; the participant must press Confirm my response.
+- Yes records confirmed. No records disputed and surfaces an alert for the staff account that processed the check-in and the organizer.
+- No response leaves the check-in accepted. A dispute does not revoke attendance or certificates.
+- Participant verification links expire after 30 days and can be used once.
+
+No .env files, .git folder, node_modules, .next, or Vercel build/cache directories are included in this patch.

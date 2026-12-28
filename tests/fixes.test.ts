@@ -91,8 +91,9 @@ test("admin dashboard keeps the refresh indicator separate from initial loading"
 test("release checklist includes organizer approval and the latest migration", async () => {
   const checklist = await readFile("docs/RELEASE-VERIFICATION.md", "utf8");
 
-  assert.match(checklist, /migrations through `0016`/);
+  assert.match(checklist, /migrations through `0018`/);
   assert.match(checklist, /0016_organizer_approval_and_single_admin\.sql/);
+  assert.match(checklist, /0018_participant_checkin_verification\.sql/);
   assert.match(checklist, /existing organizer accounts remain approved/i);
   assert.match(checklist, /pending until the administrator approves/i);
 });
@@ -461,3 +462,121 @@ test(
     assert.match(analysisRoute, /eq\(eventFeedback\.aiAnalysisConsent, true\)/);
   },
 );
+
+
+test("participant check-in verification uses explicit one-time POST responses", async () => {
+  const route = await readFile("src/app/api/public/check-in-verification/route.ts", "utf8");
+  const page = await readFile("src/app/check-in/verify/page.tsx", "utf8");
+  const form = await readFile("src/app/check-in/verify/verification-form.tsx", "utf8");
+
+  assert.match(route, /export async function POST/);
+  assert.match(route, /eq\(checkInVerifications\.response, "pending"\)/);
+  assert.match(route, /tokenHash: null/);
+  assert.doesNotMatch(route, /checkIns\.delete|delete\(checkIns\)|certificates\.delete/);
+  assert.match(page, /export const dynamic = "force-dynamic"/);
+  assert.match(page, /gt\(checkInVerifications\.expiresAt, now\)/);
+  assert.match(form, /Confirm my response/);
+  assert.match(form, /Not responding leaves attendance unchanged/);
+});
+
+test("check-in email contains two escaped participant confirmation links", async () => {
+  const source = await readFile("google-apps-script/Code.gs", "utf8");
+  assert.match(source, /safeConfirmationUrl = escapeHtml\(confirmationUrl\)/);
+  assert.match(source, /safeDisputeUrl = escapeHtml\(disputeUrl\)/);
+  assert.match(source, /Yes, it was me/);
+  assert.match(source, /No, it wasn't me/);
+  assert.match(source, /If you do not respond, your attendance remains recorded as accepted/);
+});
+
+test("organizer and responsible staff dashboards surface participant disputes", async () => {
+  const organizerApi = await readFile("src/app/api/events/id/check-in-disputes/route.ts", "utf8");
+  const staffPage = await readFile("src/app/staff/page.tsx", "utf8");
+  const participants = await readFile("src/app/dashboard/event-participants-panel.tsx", "utf8");
+  assert.match(organizerApi, /eq\(checkInVerifications\.response, "disputed"\)/);
+  assert.match(staffPage, /eq\(eventStaff\.staffAccountId, staff\.id\)/);
+  assert.match(staffPage, /Participant check-in alerts/);
+  assert.match(participants, /Participant check-in alerts/);
+  assert.match(participants, /Participant disputed/);
+});
+
+test("ticket status keeps Active and Revoked without redundant technical copy", async () => {
+  const source = await readFile("src/app/dashboard/event-participants-panel.tsx", "utf8");
+  assert.match(source, /revoked \? "Revoked" : "Active"/);
+  assert.doesNotMatch(source, /TICKET STATUS|Ticket management is disabled after check-in|The original QR credential and its database hash/);
+});
+
+test("Extend Event opens its form with smooth scrolling", async () => {
+  const source = await readFile("src/app/dashboard/events-dashboard.tsx", "utf8");
+  assert.match(source, /extensionFormRef\.current\?\.scrollIntoView/);
+  assert.match(source, /behavior: "smooth"/);
+});
+
+test("Apps Script sends one check-in verification email with both explicit response buttons", async () => {
+  const source = await readFile("google-apps-script/Code.gs", "utf8");
+  const sent: Array<Record<string, unknown>> = [];
+  const context: Record<string, unknown> = {
+    PropertiesService: {
+      getScriptProperties: () => ({ getProperty: () => "test-secret" }),
+    },
+    MailApp: {
+      getRemainingDailyQuota: () => 10,
+      sendEmail: (message: Record<string, unknown>) => { sent.push(message); },
+    },
+    ContentService: {
+      MimeType: { JSON: "application/json" },
+      createTextOutput: (text: string) => ({
+        text,
+        setMimeType() { return this; },
+      }),
+    },
+  };
+  vm.createContext(context);
+  vm.runInContext(source, context);
+
+  const token = "a".repeat(64);
+  const confirmationUrl = `https://credence-psi.vercel.app/check-in/verify?token=${token}&choice=confirmed`;
+  const disputeUrl = `https://credence-psi.vercel.app/check-in/verify?token=${token}&choice=disputed`;
+  const doPost = context.doPost as (event: { postData: { contents: string } }) => { text: string };
+  const result = doPost({ postData: { contents: JSON.stringify({
+    secret: "test-secret",
+    emailType: "checkin_confirmation",
+    to: "person@example.com",
+    attendeeName: "Test Person",
+    eventTitle: "Founder's Day",
+    eventDate: "December 28, 2026",
+    venue: "Main Hall",
+    checkInTime: "December 28, 2026, 10:00 AM",
+    confirmationUrl,
+    disputeUrl,
+  }) } });
+
+  assert.equal(JSON.parse(result.text).success, true);
+  assert.equal(sent.length, 1);
+  assert.match(String(sent[0].htmlBody), /Yes, it was me/);
+  assert.match(String(sent[0].htmlBody), /No, it wasn't me/);
+  assert.match(String(sent[0].htmlBody), /&amp;choice=confirmed/);
+  assert.match(String(sent[0].htmlBody), /&amp;choice=disputed/);
+
+  const invalid = doPost({ postData: { contents: JSON.stringify({
+    secret: "test-secret",
+    emailType: "checkin_confirmation",
+    to: "person@example.com",
+    attendeeName: "Test Person",
+    eventTitle: "Founder's Day",
+    checkInTime: "10:00 AM",
+    confirmationUrl: "https://evil.example/collect?token=" + token,
+    disputeUrl,
+  }) } });
+  assert.equal(JSON.parse(invalid.text).success, false);
+  assert.equal(sent.length, 1, "invalid response links must not send another email");
+});
+
+test("verification migration stores token hashes and constrains the one-time response state", async () => {
+  const migration = await readFile("drizzle/0018_participant_checkin_verification.sql", "utf8");
+  const schema = await readFile("src/db/schema.ts", "utf8");
+  assert.match(migration, /CREATE TABLE "check_in_verifications"/);
+  assert.match(migration, /UNIQUE \("check_in_id"\)/);
+  assert.match(migration, /response[\s\S]*IN \('pending', 'confirmed', 'disputed'\)/);
+  assert.match(schema, /tokenHash: varchar\("token_hash", \{ length: 64 \}\)/);
+  assert.match(schema, /check_in_verifications_state_check/);
+});

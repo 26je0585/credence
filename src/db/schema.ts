@@ -259,6 +259,54 @@ export const checkIns = pgTable(
   ],
 );
 
+// One participant verification per successful check-in. Only a hash of the
+// 256-bit response token is stored; the token is cleared after a response.
+export const checkInVerifications = pgTable(
+  "check_in_verifications",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+
+    checkInId: uuid("check_in_id")
+      .notNull()
+      .references(() => checkIns.id, { onDelete: "cascade" }),
+
+    tokenHash: varchar("token_hash", { length: 64 }),
+
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+
+    response: varchar("response", { length: 16 })
+      .default("pending")
+      .notNull(),
+
+    respondedAt: timestamp("responded_at", { withTimezone: true }),
+
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("check_in_verifications_check_in_unique").on(table.checkInId),
+    uniqueIndex("check_in_verifications_token_hash_unique").on(table.tokenHash),
+    index("check_in_verifications_response_time_idx").on(
+      table.response,
+      table.respondedAt.desc(),
+    ),
+    index("check_in_verifications_expires_at_idx").on(table.expiresAt),
+    check(
+      "check_in_verifications_response_check",
+      sql`${table.response} IN ('pending', 'confirmed', 'disputed')`,
+    ),
+    check(
+      "check_in_verifications_state_check",
+      sql`(
+        (${table.response} = 'pending' AND ${table.respondedAt} IS NULL AND ${table.tokenHash} IS NOT NULL)
+        OR
+        (${table.response} IN ('confirmed', 'disputed') AND ${table.respondedAt} IS NOT NULL AND ${table.tokenHash} IS NULL)
+      )`,
+    ),
+  ],
+);
+
 // Certificates issued to participants who successfully checked in.
 export const certificates = pgTable(
   "certificates",

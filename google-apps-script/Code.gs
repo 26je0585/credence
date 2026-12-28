@@ -205,12 +205,21 @@ function sendCheckInConfirmationEmail(data) {
   const eventDate = String(data.eventDate || "").trim();
   const venue = String(data.venue || "To be announced").trim();
   const checkInTime = String(data.checkInTime || "").trim();
+  const confirmationUrl = String(data.confirmationUrl || "").trim();
+  const disputeUrl = String(data.disputeUrl || "").trim();
+
+  const validConfirmationUrl =
+    /^https:\/\/[a-z0-9.-]+(?::\d+)?\/check-in\/verify\?token=[a-f0-9]{64}&choice=confirmed$/i.test(confirmationUrl);
+  const validDisputeUrl =
+    /^https:\/\/[a-z0-9.-]+(?::\d+)?\/check-in\/verify\?token=[a-f0-9]{64}&choice=disputed$/i.test(disputeUrl);
 
   if (
     !isValidEmail(recipient) ||
     !attendeeName ||
     !eventTitle ||
-    !checkInTime
+    !checkInTime ||
+    !validConfirmationUrl ||
+    !validDisputeUrl
   ) {
     return jsonResponse({
       success: false,
@@ -223,8 +232,10 @@ function sendCheckInConfirmationEmail(data) {
   const safeDate = escapeHtml(eventDate);
   const safeVenue = escapeHtml(venue);
   const safeCheckInTime = escapeHtml(checkInTime);
+  const safeConfirmationUrl = escapeHtml(confirmationUrl);
+  const safeDisputeUrl = escapeHtml(disputeUrl);
 
-  const subject = "Check-in confirmed: " + eventTitle;
+  const subject = "Please confirm your check-in: " + eventTitle;
 
   const htmlBody = `
     <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#172033;">
@@ -236,13 +247,12 @@ function sendCheckInConfirmationEmail(data) {
         <p>Hello ${safeName},</p>
 
         <p>
-          Your check-in for
-          <strong>${safeTitle}</strong>
-          has been successfully confirmed by the event staff.
+          Event staff recorded a check-in for
+          <strong>${safeTitle}</strong> on your registration.
         </p>
 
         <div style="background:#f0fdf4;border:1px solid #bbf7d0;padding:16px;border-radius:8px;margin:20px 0;">
-          <h2 style="color:#15803d;margin-top:0;">Attendance confirmed</h2>
+          <h2 style="color:#15803d;margin-top:0;">Check-in recorded</h2>
           <p><strong>Status:</strong> Successfully checked in</p>
           <p><strong>Check-in time:</strong> ${safeCheckInTime}</p>
         </div>
@@ -253,8 +263,31 @@ function sendCheckInConfirmationEmail(data) {
         <p><strong>Venue:</strong> ${safeVenue}</p>
 
         <p>
-          Your attendance has been recorded in Credence.
-          Please keep this email for your records.
+          Please confirm whether you personally checked in. Opening either
+          button will only open a confirmation page; your response is recorded
+          only after you confirm it on that page.
+        </p>
+
+        <div style="margin:24px 0;text-align:center;">
+          <a href="${safeConfirmationUrl}"
+             style="display:inline-block;background:#16a34a;color:#ffffff;
+                    padding:14px 22px;text-decoration:none;border-radius:8px;
+                    font-weight:bold;margin:6px;">
+            Yes, it was me
+          </a>
+          <a href="${safeDisputeUrl}"
+             style="display:inline-block;background:#b91c1c;color:#ffffff;
+                    padding:14px 22px;text-decoration:none;border-radius:8px;
+                    font-weight:bold;margin:6px;">
+            No, it wasn't me
+          </a>
+        </div>
+
+        <p style="font-size:13px;color:#475569;">
+          If you do not respond, your attendance remains recorded as accepted.
+          If you report that this was not you, staff and the event organizer
+          will be alerted to review it. Your attendance is not automatically
+          cancelled.
         </p>
 
         <p>Thank you for participating!</p>
@@ -268,9 +301,11 @@ function sendCheckInConfirmationEmail(data) {
     subject: subject,
     body:
       "Hello " + attendeeName +
-      ", your check-in for " + eventTitle +
-      " was successfully confirmed by the event staff. " +
-      "Check-in time: " + checkInTime,
+      ", event staff recorded a check-in for " + eventTitle +
+      ". Check-in time: " + checkInTime +
+      ". Confirm whether it was you: " + confirmationUrl +
+      " | Report that it was not you: " + disputeUrl +
+      ". No response leaves attendance unchanged.",
     htmlBody: htmlBody,
     name: "Credence Student Project"
   });

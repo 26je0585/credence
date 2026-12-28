@@ -159,3 +159,5 @@ The admin session is stored as a hash in the database, uses an HTTP-only cookie,
 ### Public participant links
 
 The organizer dashboard uses `NEXT_PUBLIC_CREDENCE_APP_URL` for displayed/copied participant links, with `https://credence-psi.vercel.app` as the fallback. This keeps participant links on the public website even when the organizer dashboard is running locally with `npm run dev`.
+
+After a successful staff check-in, Credence reuses the existing check-in email to ask the participant to confirm whether they personally checked in. The response links use `CREDENCE_APP_URL` (or `NEXT_PUBLIC_CREDENCE_APP_URL`) only when it is a valid HTTPS origin; otherwise, the production Credence URL is used. Set `CREDENCE_APP_URL` to your deployed HTTPS origin in the Vercel environment when using a custom domain. The response link expires after 30 days and is single-use. Opening it does not submit a response; the participant must confirm on the page.

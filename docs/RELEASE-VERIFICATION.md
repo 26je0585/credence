@@ -13,8 +13,8 @@ Run this checklist against a dedicated Neon test branch and the deployed preview
 ## Database and authorization checks
 
 - Confirm the preview deployment uses the dedicated Neon test branch.
-- Apply migrations through `0016` to the test branch only. Verify the migration journal includes `0016_organizer_approval_and_single_admin.sql` and confirm both event time constraints.
-- Verify existing organizer accounts remain approved after migration `0016`.
+- Apply migrations through `0018` to the test branch only. Verify the migration journal includes `0018_participant_checkin_verification.sql`, `0017_allow_organizer_staff_dual_role.sql`, and `0016_organizer_approval_and_single_admin.sql`; confirm both event time constraints and the check-in verification constraints.
+- Verify existing organizer accounts remain approved after migration `0016`. Verify migration `0018` creates one pending verification per check-in, stores only token hashes, expires links, and clears the token hash after a response.
 - Register a new organizer and confirm the account remains pending until the administrator approves it.
 - Confirm pending and rejected organizers cannot sign in or access organizer APIs.
 - Verify the administrator can approve and reject organizer requests, and that no organizer-approval email is sent.
@@ -23,11 +23,16 @@ Run this checklist against a dedicated Neon test branch and the deployed preview
 - Assign one staff account to two events. Close one event and verify only that assignment is inactive.
 - Attempt registration after the deadline and attempt check-in outside the configured window.
 - Scan one participant ticket twice; the second attempt must be rejected.
+- After a successful staff check-in, verify the participant receives one email containing Yes/No links. Opening either link must not save a response; the participant must explicitly confirm on the page.
+- Confirm Yes records `confirmed`; confirm No records `disputed` and alerts only the responsible staff account and the event organizer.
+- Confirm no response leaves attendance accepted without an alert, and a disputed response does not delete attendance or revoke a certificate.
+- Verify a response link cannot be reused and an expired link cannot change a record.
 
 ## Certificates, email and AI checks
 
 - Revoke a certificate and verify its public page reports the revoked state.
 - Deploy the latest `google-apps-script/Code.gs` as a new Apps Script web-app version.
+- Set `CREDENCE_APP_URL` in the production environment to the public HTTPS Credence origin so response links point to the deployed site.
 - Verify the authenticated quota status returns a non-negative remaining-recipient count.
 - Verify a failed email remains pending and can be retried without reissuing a certificate number.
 - Verify bulk email progress, sent/failed totals, and the low-quota warning.

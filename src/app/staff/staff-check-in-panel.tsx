@@ -21,6 +21,7 @@ type TicketPreview = {
 type ApiResponse = {
   error?: string;
   message?: string;
+  emailSent?: boolean;
   participant?: TicketPreview["participant"];
   confirmationToken?: string;
   expiresAt?: string;
@@ -160,7 +161,7 @@ export default function StaffCheckInPanel({
       }
 
       setNotice(
-        `${data.participant?.name ?? "Participant"} checked in successfully.`,
+        data.message || `${data.participant?.name ?? "Participant"} checked in successfully.`,
       );
 
       setPreview(null);

@@ -6,6 +6,9 @@ import { z } from "zod";
 import { db } from "@/db";
 import {
   checkIns,
+  checkInVerifications,
+  eventStaff,
+  staffAccounts,
   certificates,
   events,
   registrations,
@@ -63,6 +66,10 @@ export async function GET(request: NextRequest) {
         ticketRevokedAt: registrations.ticketRevokedAt,
 
         checkedInAt: checkIns.checkedInAt,
+        checkInVerificationStatus: checkInVerifications.response,
+        checkInVerificationExpiresAt: checkInVerifications.expiresAt,
+        checkInVerificationRespondedAt: checkInVerifications.respondedAt,
+        checkInStaffName: staffAccounts.name,
 
         certificateNumber: certificates.certificateNumber,
         certificateIssuedAt: certificates.issuedAt,
@@ -74,6 +81,12 @@ export async function GET(request: NextRequest) {
         checkIns,
         eq(checkIns.registrationId, registrations.id),
       )
+      .leftJoin(
+        checkInVerifications,
+        eq(checkInVerifications.checkInId, checkIns.id),
+      )
+      .leftJoin(eventStaff, eq(checkIns.staffMemberId, eventStaff.id))
+      .leftJoin(staffAccounts, eq(eventStaff.staffAccountId, staffAccounts.id))
       .leftJoin(
         certificates,
         and(

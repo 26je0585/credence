@@ -13,6 +13,10 @@ type Participant = {
   participantType: "student" | "external";
   createdAt: string;
   checkedInAt: string | null;
+  checkInVerificationStatus: "pending" | "confirmed" | "disputed" | null;
+  checkInVerificationExpiresAt: string | null;
+  checkInVerificationRespondedAt: string | null;
+  checkInStaffName: string | null;
   ticketRevokedAt: string | null;
 
   certificateNumber: string | null;
@@ -32,6 +36,14 @@ type ApiResponse = {
 type TicketMessage = {
   text: string;
   isError: boolean;
+};
+
+type DisputeAlert = {
+  id: string;
+  attendeeName: string;
+  checkedInAt: string;
+  respondedAt: string | null;
+  staffName: string | null;
 };
 
 type BulkCertificateProgress = {
@@ -84,6 +96,7 @@ export default function EventParticipantsPanel({
 
   const [participants, setParticipants] =
     useState<Participant[] | null>(null);
+  const [disputeAlerts, setDisputeAlerts] = useState<DisputeAlert[]>([]);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -130,6 +143,21 @@ export default function EventParticipantsPanel({
       setCopyMessage("Copy was blocked. You can copy the link manually.");
     }
   }
+
+  const loadDisputeAlerts = useCallback(async () => {
+    try {
+      const response = await fetch(
+        `/api/events/id/check-in-disputes?eventId=${encodeURIComponent(eventId)}`,
+        { cache: "no-store" },
+      );
+      if (!response.ok) return;
+      const data = await response.json() as { disputes?: DisputeAlert[] };
+      setDisputeAlerts(data.disputes ?? []);
+    } catch {
+      // The normal participant list and other dashboard actions remain usable
+      // if this optional alert refresh is temporarily unavailable.
+    }
+  }, [eventId]);
 
   const loadParticipants = useCallback(
     async (silent = false) => {
@@ -194,6 +222,27 @@ export default function EventParticipantsPanel({
       );
     }
   }, []);
+
+  // Dispute alerts refresh independently of the collapsed participant list,
+  // so the organizer can see reports without opening participant management.
+  useEffect(() => {
+    if (eventStatus === "draft") return;
+
+    let inFlight = false;
+    const refresh = async () => {
+      if (document.visibilityState !== "visible" || inFlight) return;
+      inFlight = true;
+      try { await loadDisputeAlerts(); } finally { inFlight = false; }
+    };
+    void loadDisputeAlerts();
+    const interval = window.setInterval(() => { void refresh(); }, 15000);
+    const onVisibilityChange = () => { if (document.visibilityState === "visible") void refresh(); };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [eventStatus, loadDisputeAlerts]);
 
   // Refresh only while the participant panel is open. Background requests
   // never replace the loading UI, so the list does not flicker.
@@ -614,6 +663,28 @@ export default function EventParticipantsPanel({
         eventStatus={eventStatus}
       />
 
+      {disputeAlerts.length > 0 && (
+        <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4" role="status" aria-live="polite">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h4 className="font-bold text-amber-950">Participant check-in alerts</h4>
+            <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-900">
+              {disputeAlerts.length} {disputeAlerts.length === 1 ? "report" : "reports"}
+            </span>
+          </div>
+          <p className="mt-1 text-sm text-amber-900">These participants reported that their check-in was not theirs. Attendance has not been cancelled.</p>
+          <div className="mt-3 space-y-2">
+            {disputeAlerts.map((alert) => (
+              <div key={alert.id} className="rounded-lg border border-amber-200 bg-white p-3">
+                <p className="font-semibold text-slate-900">{alert.attendeeName}</p>
+                <p className="mt-1 text-xs text-slate-600">Checked in: {formatRegistrationDate(alert.checkedInAt)}</p>
+                <p className="mt-1 text-xs text-slate-600">Staff: {alert.staffName || "Organizer check-in"}</p>
+                {alert.respondedAt && <p className="mt-1 text-xs font-medium text-amber-800">Reported: {formatRegistrationDate(alert.respondedAt)}</p>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-blue-100 pt-5 pb-1">
         <div>
           <h4 className="font-bold text-slate-900">
@@ -914,6 +985,18 @@ export default function EventParticipantsPanel({
                           Not checked in
                         </span>
                       )}
+                      {checkedIn && participant.checkInVerificationStatus === "confirmed" && (
+                        <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">Participant confirmed</span>
+                      )}
+                      {checkedIn && participant.checkInVerificationStatus === "disputed" && (
+                        <span className="rounded-full bg-red-50 px-3 py-1 text-xs font-semibold text-red-700">Participant disputed</span>
+                      )}
+                      {checkedIn && participant.checkInVerificationStatus === "pending" && participant.checkInVerificationExpiresAt && new Date(participant.checkInVerificationExpiresAt).getTime() > Date.now() && (
+                        <span className="text-xs text-slate-500">Awaiting participant response</span>
+                      )}
+                      {checkedIn && participant.checkInVerificationStatus === "pending" && participant.checkInVerificationExpiresAt && new Date(participant.checkInVerificationExpiresAt).getTime() <= Date.now() && (
+                        <span className="text-xs text-slate-500">No response · attendance unchanged</span>
+                      )}
                     </div>
 
                     <p className="mt-2 text-xs text-slate-400">
@@ -924,10 +1007,6 @@ export default function EventParticipantsPanel({
                     <div className="mt-4 border-t border-slate-100 pt-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
-                          <p className="text-xs font-semibold text-slate-500">
-                            TICKET STATUS
-                          </p>
-
                           <span
                             className={`mt-1 inline-block rounded-full px-3 py-1 text-xs font-semibold ${
                               revoked
@@ -975,17 +1054,6 @@ export default function EventParticipantsPanel({
                           </div>
                         )}
                       </div>
-
-                      {checkedIn && (
-                        <p className="mt-2 text-xs text-slate-500">
-                          Ticket management is disabled after check-in.
-                        </p>
-                      )}
-
-                      <p className="mt-2 text-xs text-slate-400">
-                        The original QR credential and its database hash
-                        are never displayed here.
-                      </p>
 
                       {ticketMessage?.text && (
                         <div
