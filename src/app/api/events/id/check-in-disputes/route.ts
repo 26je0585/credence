@@ -1,6 +1,6 @@
 import { logSafeError } from "@/lib/safe-logger";
 import { NextRequest, NextResponse } from "next/server";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 
 import { db } from "@/db";
@@ -42,7 +42,13 @@ export async function GET(request: NextRequest) {
       .innerJoin(registrations, eq(checkIns.registrationId, registrations.id))
       .leftJoin(eventStaff, eq(checkIns.staffMemberId, eventStaff.id))
       .leftJoin(staffAccounts, eq(eventStaff.staffAccountId, staffAccounts.id))
-      .where(and(eq(checkIns.eventId, event.id), eq(checkInVerifications.response, "disputed")))
+      .where(
+        and(
+          eq(checkIns.eventId, event.id),
+          eq(checkInVerifications.response, "disputed"),
+          isNull(checkInVerifications.disputeResolution),
+        ),
+      )
       .orderBy(desc(checkInVerifications.respondedAt))
       .limit(20);
 

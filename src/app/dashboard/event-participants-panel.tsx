@@ -2,6 +2,7 @@
 
 import EventStaffPanel from "./event-staff-panel";
 import ConfirmationDialog from "@/components/confirmation-dialog";
+import { getCertificateDisputeBlockReason } from "@/lib/certificate-dispute-eligibility";
 import { useCallback, useEffect, useState } from "react";
 
 type EventStatus = "draft" | "published" | "closed";
@@ -16,6 +17,8 @@ type Participant = {
   checkInVerificationStatus: "pending" | "confirmed" | "disputed" | null;
   checkInVerificationExpiresAt: string | null;
   checkInVerificationRespondedAt: string | null;
+  checkInDisputeResolution: "cleared" | "invalid" | null;
+  checkInDisputeResolvedAt: string | null;
   checkInStaffName: string | null;
   ticketRevokedAt: string | null;
 
@@ -63,6 +66,7 @@ type BulkCertificateSummary = {
 type PendingConfirmation =
   | { kind: "ticket"; participant: Participant; action: "revoke" | "replace" }
   | { kind: "certificate"; participant: Participant }
+  | { kind: "dispute-resolution"; participant: Participant; resolution: "cleared" | "invalid" }
   | { kind: "bulk-certificates"; participants: Participant[] };
 
 type Props = {
@@ -119,6 +123,11 @@ export default function EventParticipantsPanel({
   const [emailQuotaError, setEmailQuotaError] = useState("");
 
   const [certificateMessages, setCertificateMessages] =
+    useState<Record<string, TicketMessage>>({});
+
+  const [disputeReviewLoadingId, setDisputeReviewLoadingId] =
+    useState<string | null>(null);
+  const [disputeReviewMessages, setDisputeReviewMessages] =
     useState<Record<string, TicketMessage>>({});
 
   const [lastUpdatedAt, setLastUpdatedAt] =
@@ -400,6 +409,53 @@ export default function EventParticipantsPanel({
     }
   }
 
+  async function performDisputeResolution(
+    participant: Participant,
+    resolution: "cleared" | "invalid",
+  ) {
+    setDisputeReviewLoadingId(participant.id);
+    setDisputeReviewMessages((current) => ({
+      ...current,
+      [participant.id]: { text: "", isError: false },
+    }));
+
+    try {
+      const response = await fetch("/api/events/id/check-in-disputes/resolve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          eventId,
+          registrationId: participant.id,
+          resolution,
+        }),
+      });
+      const data = (await response.json()) as ApiResponse;
+      if (!response.ok) {
+        throw new Error(data.error || "Unable to review this dispute.");
+      }
+
+      setDisputeReviewMessages((current) => ({
+        ...current,
+        [participant.id]: {
+          text: data.message || "Dispute review saved.",
+          isError: false,
+        },
+      }));
+      await Promise.all([loadParticipants(true), loadDisputeAlerts()]);
+    } catch (err) {
+      setDisputeReviewMessages((current) => ({
+        ...current,
+        [participant.id]: {
+          text: err instanceof Error ? err.message : "Unable to review this dispute.",
+          isError: true,
+        },
+      }));
+      await loadParticipants(true);
+    } finally {
+      setDisputeReviewLoadingId(null);
+    }
+  }
+
   async function handleCertificateAction(
     participant: Participant,
     refreshAfterAction = true,
@@ -538,7 +594,14 @@ export default function EventParticipantsPanel({
 
   const pendingCertificates =
     participants?.filter(
-      (p) => p.checkedInAt && !p.certificateEmailSentAt && !p.certificateRevokedAt,
+      (p) =>
+        p.checkedInAt &&
+        !p.certificateEmailSentAt &&
+        !p.certificateRevokedAt &&
+        getCertificateDisputeBlockReason(
+          p.checkInVerificationStatus,
+          p.checkInDisputeResolution,
+        ) === null,
     ) ?? [];
 
   // Send sequentially to respect Gmail quotas and isolate individual failures.
@@ -625,6 +688,11 @@ export default function EventParticipantsPanel({
 
     if (pending.kind === "certificate") {
       await performCertificateRevocation(pending.participant);
+      return;
+    }
+
+    if (pending.kind === "dispute-resolution") {
+      await performDisputeResolution(pending.participant, pending.resolution);
       return;
     }
 
@@ -945,6 +1013,15 @@ export default function EventParticipantsPanel({
 
                 const certificateLoading =
                   certificateActionLoadingId === participant.id;
+                const disputeReviewLoading =
+                  disputeReviewLoadingId === participant.id;
+                const disputeReviewMessage =
+                  disputeReviewMessages[participant.id];
+                const certificateDisputeBlockReason =
+                  getCertificateDisputeBlockReason(
+                    participant.checkInVerificationStatus,
+                    participant.checkInDisputeResolution,
+                  );
 
                 return (
                   <article
@@ -1003,6 +1080,63 @@ export default function EventParticipantsPanel({
                       Registered:{" "}
                       {formatRegistrationDate(participant.createdAt)}
                     </p>
+
+                    {checkedIn && participant.checkInVerificationStatus === "disputed" && (
+                      <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
+                        <p className="text-xs font-bold text-amber-950">CHECK-IN DISPUTE REVIEW</p>
+                        {participant.checkInDisputeResolution === "cleared" ? (
+                          <p className="mt-1 text-sm text-emerald-800">
+                            Organizer review cleared this dispute. Certificate issuance is allowed.
+                            {participant.checkInDisputeResolvedAt ? ` Reviewed ${formatRegistrationDate(participant.checkInDisputeResolvedAt)}.` : ""}
+                          </p>
+                        ) : participant.checkInDisputeResolution === "invalid" ? (
+                          <p className="mt-1 text-sm text-red-800">
+                            Organizer marked this check-in invalid. Certificate issuance is blocked.
+                            {participant.checkInDisputeResolvedAt ? ` Reviewed ${formatRegistrationDate(participant.checkInDisputeResolvedAt)}.` : ""}
+                          </p>
+                        ) : (
+                          <>
+                            <p className="mt-1 text-sm text-amber-900">
+                              Certificate issuance is blocked until you review the participant&apos;s report.
+                            </p>
+                            <div className="mt-3 flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setPendingConfirmation({
+                                  kind: "dispute-resolution",
+                                  participant,
+                                  resolution: "cleared",
+                                })}
+                                disabled={disputeReviewLoading}
+                                className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                              >
+                                Clear dispute and allow certificate
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setPendingConfirmation({
+                                  kind: "dispute-resolution",
+                                  participant,
+                                  resolution: "invalid",
+                                })}
+                                disabled={disputeReviewLoading}
+                                className="rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                              >
+                                Mark check-in invalid
+                              </button>
+                            </div>
+                          </>
+                        )}
+                        {disputeReviewMessage?.text && (
+                          <p
+                            role={disputeReviewMessage.isError ? "alert" : "status"}
+                            className={`mt-3 text-xs ${disputeReviewMessage.isError ? "text-red-700" : "text-emerald-800"}`}
+                          >
+                            {disputeReviewMessage.text}
+                          </p>
+                        )}
+                      </div>
+                    )}
 
                     <div className="mt-4 border-t border-slate-100 pt-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1114,31 +1248,37 @@ export default function EventParticipantsPanel({
                           </p>
                         )}
 
+                        {certificateDisputeBlockReason && (
+                          <p className="mt-3 rounded-lg bg-amber-50 p-3 text-xs font-semibold text-amber-900">
+                            {certificateDisputeBlockReason === "review-required"
+                              ? "Certificate issuance is blocked until the organizer reviews this dispute."
+                              : "The organizer marked this check-in invalid. Certificate issuance is blocked."}
+                          </p>
+                        )}
+
                         {!participant.certificateRevokedAt ? (
                           <div className="mt-3 flex flex-wrap gap-2">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void handleCertificateAction(participant)
-                              }
-                              disabled={certificateLoading || bulkSending}
-                              className="rounded-lg bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-blue-700 disabled:opacity-50"
-                            >
-                              {certificateLoading
-                                ? "Generating PDF..."
-                                : participant.certificateEmailSentAt
-                                  ? "Resend certificate"
-                                  : participant.certificateNumber
-                                    ? "Retry certificate email"
-                                    : "Generate and email certificate"}
-                            </button>
+                            {!certificateDisputeBlockReason && (
+                              <button
+                                type="button"
+                                onClick={() => void handleCertificateAction(participant)}
+                                disabled={certificateLoading || bulkSending}
+                                className="rounded-lg bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-blue-700 disabled:opacity-50"
+                              >
+                                {certificateLoading
+                                  ? "Generating PDF..."
+                                  : participant.certificateEmailSentAt
+                                    ? "Resend certificate"
+                                    : participant.certificateNumber
+                                      ? "Retry certificate email"
+                                      : "Generate and email certificate"}
+                              </button>
+                            )}
 
                             {participant.certificateNumber && (
                               <button
                                 type="button"
-                                onClick={() =>
-                                  void handleCertificateRevocation(participant)
-                                }
+                                onClick={() => void handleCertificateRevocation(participant)}
                                 disabled={certificateLoading || bulkSending}
                                 className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-semibold text-red-700 transition hover:bg-red-100 disabled:opacity-50"
                               >
@@ -1193,13 +1333,19 @@ export default function EventParticipantsPanel({
           ? pendingConfirmation.action === "revoke" ? "Revoke participant ticket?" : "Replace participant ticket?"
           : pendingConfirmation?.kind === "certificate"
             ? "Revoke certificate?"
-            : "Send pending certificates?"}
+            : pendingConfirmation?.kind === "dispute-resolution"
+              ? pendingConfirmation.resolution === "cleared" ? "Clear participant dispute?" : "Mark check-in invalid?"
+              : "Send pending certificates?"}
         description={pendingConfirmation?.kind === "ticket"
           ? pendingConfirmation.action === "revoke"
             ? `Revoke the QR ticket for ${pendingConfirmation.participant.attendeeName}? The current QR will stop working.`
             : `Generate a new QR ticket for ${pendingConfirmation.participant.attendeeName}? The old QR will stop working and the new ticket will be emailed to the participant.`
           : pendingConfirmation?.kind === "certificate"
             ? `Revoke certificate ${pendingConfirmation.participant.certificateNumber} for ${pendingConfirmation.participant.attendeeName}? The public verification page will show it as revoked.`
+            : pendingConfirmation?.kind === "dispute-resolution"
+            ? pendingConfirmation.resolution === "cleared"
+              ? `Clear the dispute for ${pendingConfirmation.participant.attendeeName} and allow certificate issuance? The original participant response will remain recorded as disputed.`
+              : `Mark the check-in for ${pendingConfirmation.participant.attendeeName} as invalid? Certificate issuance will remain blocked, and any existing certificate will be revoked.`
             : pendingConfirmation?.kind === "bulk-certificates"
               ? `Email certificates to ${pendingConfirmation.participants.length} checked-in participant${pendingConfirmation.participants.length === 1 ? "" : "s"}? Emails are sent one at a time. Failed deliveries remain pending and can be retried.`
               : ""}
@@ -1207,9 +1353,21 @@ export default function EventParticipantsPanel({
           ? pendingConfirmation.action === "revoke" ? "Revoke ticket" : "Replace ticket"
           : pendingConfirmation?.kind === "certificate"
             ? "Revoke certificate"
-            : "Send certificates"}
-        tone={pendingConfirmation?.kind === "bulk-certificates" ? "primary" : "danger"}
-        busy={ticketActionLoadingId !== null || certificateActionLoadingId !== null || bulkSending}
+            : pendingConfirmation?.kind === "dispute-resolution"
+              ? pendingConfirmation.resolution === "cleared" ? "Clear dispute" : "Mark invalid"
+              : "Send certificates"}
+        tone={
+          pendingConfirmation?.kind === "bulk-certificates" ||
+          (pendingConfirmation?.kind === "dispute-resolution" && pendingConfirmation.resolution === "cleared")
+            ? "primary"
+            : "danger"
+        }
+        busy={
+          ticketActionLoadingId !== null ||
+          certificateActionLoadingId !== null ||
+          disputeReviewLoadingId !== null ||
+          bulkSending
+        }
         onCancel={() => setPendingConfirmation(null)}
         onConfirm={() => void confirmPendingAction()}
       />

@@ -96,6 +96,7 @@ The test suite includes focused database-error handling tests and a Telugu/Devan
 - Event closure deactivates assignments only for that event; it does not globally delete staff accounts or alter their assignments for other events.
 - Participant registration emails are not treated as verified account identities. A participant can use the same email for event registration without reserving an organizer/staff account role.
 - Written feedback can be submitted without AI consent. Only comments with explicit consent are sent for AI analysis.
+- A disputed check-in blocks new certificate issuance until the organizer reviews it. Clearing a dispute restores eligibility; marking it invalid keeps issuance blocked and revokes any existing certificate.
 - Telugu and Devanagari certificate fonts are stored in `public/fonts` and embedded in generated PDFs.
 - Use a separate test database when validating migrations or destructive event workflows.
 

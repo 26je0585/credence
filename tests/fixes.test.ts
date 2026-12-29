@@ -8,6 +8,7 @@ import { splitTextIntoScriptRuns } from "../src/lib/certificate-text.ts";
 import { checkInWindowError } from "../src/lib/check-in-window.ts";
 import { createRateLimitKey } from "../src/lib/rate-limit-key.ts";
 import { createSafeErrorLogEntry } from "../src/lib/safe-logger.ts";
+import { getCertificateDisputeBlockReason } from "../src/lib/certificate-dispute-eligibility.ts";
 
 test("certificate text accepts common punctuation and Indic joiners", () => {
   assert.doesNotThrow(() => splitTextIntoScriptRuns("Founder\u2019s Day \u2013 \u201C2026\u201D\u2026"));
@@ -579,4 +580,31 @@ test("verification migration stores token hashes and constrains the one-time res
   assert.match(migration, /response[\s\S]*IN \('pending', 'confirmed', 'disputed'\)/);
   assert.match(schema, /tokenHash: varchar\("token_hash", \{ length: 64 \}\)/);
   assert.match(schema, /check_in_verifications_state_check/);
+});
+
+
+test("disputed check-ins block certificate issuance until organizer clearance", () => {
+  assert.equal(getCertificateDisputeBlockReason(null, null), null);
+  assert.equal(getCertificateDisputeBlockReason("confirmed", null), null);
+  assert.equal(getCertificateDisputeBlockReason("pending", null), null);
+  assert.equal(getCertificateDisputeBlockReason("disputed", null), "review-required");
+  assert.equal(getCertificateDisputeBlockReason("disputed", "invalid"), "invalid");
+  assert.equal(getCertificateDisputeBlockReason("disputed", "cleared"), null);
+});
+
+test("certificate API and organizer dashboard enforce dispute review", async () => {
+  const certificateApi = await readFile("src/app/api/events/id/certificates/route.ts", "utf8");
+  const resolveApi = await readFile("src/app/api/events/id/check-in-disputes/resolve/route.ts", "utf8");
+  const participantPanel = await readFile("src/app/dashboard/event-participants-panel.tsx", "utf8");
+  const migration = await readFile("drizzle/0019_checkin_dispute_review.sql", "utf8");
+
+  assert.match(certificateApi, /getCertificateDisputeBlockReason/);
+  assert.match(certificateApi, /status: 409/);
+  assert.match(resolveApi, /getCurrentOrganizer/);
+  assert.match(resolveApi, /disputeResolvedBy: organizer\.id/);
+  assert.match(resolveApi, /resolution === "invalid"/);
+  assert.match(resolveApi, /certificates/);
+  assert.match(participantPanel, /Clear dispute and allow certificate/);
+  assert.match(participantPanel, /Mark check-in invalid/);
+  assert.match(migration, /certificates_disputed_checkin_guard/);
 });

@@ -69,6 +69,8 @@ export async function GET(request: NextRequest) {
         checkInVerificationStatus: checkInVerifications.response,
         checkInVerificationExpiresAt: checkInVerifications.expiresAt,
         checkInVerificationRespondedAt: checkInVerifications.respondedAt,
+        checkInDisputeResolution: checkInVerifications.disputeResolution,
+        checkInDisputeResolvedAt: checkInVerifications.disputeResolvedAt,
         checkInStaffName: staffAccounts.name,
 
         certificateNumber: certificates.certificateNumber,
