@@ -402,6 +402,9 @@ function EventFormFields({
 export default function EventsDashboard() {
   const [events, setEvents] = useState<CredenceEvent[]>([]);
   const [loadingEvents, setLoadingEvents] = useState(true);
+  const [expandedEventIds, setExpandedEventIds] = useState<Set<string>>(
+    () => new Set(),
+  );
 
   const [createForm, setCreateForm] =
     useState<EventFormValues>(EMPTY_FORM);
@@ -591,6 +594,18 @@ export default function EventsDashboard() {
     return () => window.cancelAnimationFrame(frame);
   }, [extensionEventId]);
 
+  function toggleEventExpanded(eventId: string) {
+    setExpandedEventIds((current) => {
+      const next = new Set(current);
+      if (next.has(eventId)) {
+        next.delete(eventId);
+      } else {
+        next.add(eventId);
+      }
+      return next;
+    });
+  }
+
   function updateCreateForm(
     field: keyof EventFormValues,
     value: string
@@ -689,6 +704,7 @@ export default function EventsDashboard() {
 
       if (data.event) {
         setEvents((current) => [data.event!, ...current]);
+        setExpandedEventIds((current) => new Set(current).add(data.event!.id));
       }
 
       setCreateForm(EMPTY_FORM);
@@ -1139,28 +1155,68 @@ export default function EventsDashboard() {
             </div>
           ) : (
             <div className="mt-6 space-y-5">
-              {events.map((event) => (
-                <article
-                  key={event.id}
-                  className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <h3 className="text-xl font-bold text-slate-900">
+              {events.map((event) => {
+                const expanded = expandedEventIds.has(event.id);
+                return (
+                  <article
+                    key={event.id}
+                    className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition duration-200 hover:border-blue-200 hover:bg-blue-50/20 hover:shadow-md sm:p-6"
+                  >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <h3 className="break-words text-xl font-bold text-slate-900">
                         {event.title}
                       </h3>
 
                       <p className="mt-1 text-xs text-slate-400">
                         Event ID: {event.id}
                       </p>
+
+                      <p className="mt-2 text-xs text-slate-500">
+                        {event.venue ? `Venue: ${event.venue} Â· ` : ""}
+                        Starts {formatDate(event.startsAt)}
+                      </p>
                     </div>
 
-                    <span
-                      className={`rounded-full px-3 py-1.5 text-xs font-bold capitalize ${statusStyle(event.status)}`}
-                    >
-                      {event.status}
-                    </span>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span
+                        className={`rounded-full px-3 py-1.5 text-xs font-bold capitalize ${statusStyle(event.status)}`}
+                      >
+                        {event.status}
+                      </span>
+
+                      <button
+                        type="button"
+                        onClick={() => toggleEventExpanded(event.id)}
+                        aria-label={expanded ? `Collapse ${event.title} details` : `Expand ${event.title} details`}
+                        aria-expanded={expanded}
+                        aria-controls={`event-details-${event.id}`}
+                        title={expanded ? "Collapse event details" : "Expand event details"}
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-sm transition duration-200 hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2"
+                      >
+                        <svg
+                          viewBox="0 0 20 20"
+                          fill="none"
+                          aria-hidden="true"
+                          className={`h-4 w-4 transition-transform duration-200 ${expanded ? "rotate-90" : ""}`}
+                        >
+                          <path
+                            d="m7.5 5 5 5-5 5"
+                            stroke="currentColor"
+                            strokeWidth="1.8"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </svg>
+                      </button>
+                    </div>
                   </div>
+
+                  {expanded && (
+                    <div
+                      id={`event-details-${event.id}`}
+                      className="mt-5 border-t border-slate-100 pt-5"
+                    >
 
                   {event.description && (
                     <p className="mt-4 text-sm leading-6 text-slate-600">
@@ -1382,8 +1438,11 @@ export default function EventsDashboard() {
                       </p>
                     )}
                   </div>
+                  </div>
+                  )}
                 </article>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

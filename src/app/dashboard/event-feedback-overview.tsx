@@ -150,6 +150,9 @@ export default function EventFeedbackOverview() {
   const [loadError, setLoadError] = useState("");
   const [busyEventId, setBusyEventId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Record<string, string>>({});
+  const [expandedFeedbackEventIds, setExpandedFeedbackEventIds] = useState<Set<string>>(
+    () => new Set(),
+  );
 
   const loadEvents = useCallback(async (silent = false) => {
     if (!silent) {
@@ -243,7 +246,20 @@ export default function EventFeedbackOverview() {
     return () => timeouts.forEach((timeout) => window.clearTimeout(timeout));
   }, [messages]);
 
+  function toggleFeedbackEventExpanded(eventId: string) {
+    setExpandedFeedbackEventIds((current) => {
+      const next = new Set(current);
+      if (next.has(eventId)) {
+        next.delete(eventId);
+      } else {
+        next.add(eventId);
+      }
+      return next;
+    });
+  }
+
   async function handleGenerate(eventId: string) {
+    setExpandedFeedbackEventIds((current) => new Set(current).add(eventId));
     setBusyEventId(eventId);
 
     setMessages((current) => ({
@@ -353,11 +369,12 @@ export default function EventFeedbackOverview() {
         {events.map((event) => {
           const busy = busyEventId === event.id;
           const report = event.report;
+          const expanded = expandedFeedbackEventIds.has(event.id);
 
           return (
             <article
               key={event.id}
-              className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6"
+              className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition duration-200 hover:border-violet-200 hover:bg-violet-50/20 hover:shadow-md sm:p-6"
             >
               <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
                 <div>
@@ -393,9 +410,38 @@ export default function EventFeedbackOverview() {
                         ? "Regenerate AI insights"
                         : "Generate AI insights"}
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => toggleFeedbackEventExpanded(event.id)}
+                    aria-label={expanded ? `Collapse ${event.title} feedback insights` : `Expand ${event.title} feedback insights`}
+                    aria-expanded={expanded}
+                    aria-controls={`feedback-details-${event.id}`}
+                    title={expanded ? "Collapse feedback insights" : "Expand feedback insights"}
+                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-sm transition duration-200 hover:border-violet-200 hover:bg-violet-50 hover:text-violet-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:ring-offset-2"
+                  >
+                    <svg
+                      viewBox="0 0 20 20"
+                      fill="none"
+                      aria-hidden="true"
+                      className={`h-4 w-4 transition-transform duration-200 ${expanded ? "rotate-90" : ""}`}
+                    >
+                      <path
+                        d="m7.5 5 5 5-5 5"
+                        stroke="currentColor"
+                        strokeWidth="1.8"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </button>
                 </div>
               </div>
 
+              {expanded && (
+                <div
+                  id={`feedback-details-${event.id}`}
+                  className="mt-5 space-y-4"
+                >
               {event.aiAnalysisEligibleCount < 3 && (
                 <p className="mt-4 rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-800">
                   At least 3 eligible feedback responses are needed before AI
@@ -555,6 +601,8 @@ export default function EventFeedbackOverview() {
                     not a replacement for reviewing participant feedback.
                     Evidence quotes are taken from the submitted responses.
                   </p>
+                </div>
+              )}
                 </div>
               )}
             </article>
