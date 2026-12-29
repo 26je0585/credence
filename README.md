@@ -24,7 +24,7 @@ Credence manages an event from registration through check-in, feedback and certi
 - QR generation and scanning with `qrcode` and ZXing.
 - HappyPDF for PDF generation and embedded Unicode fonts.
 - Gmail through a Google Apps Script web app for application email.
-- OpenAI Responses API for opt-in feedback analysis.
+- Groq API (`openai/gpt-oss-120b`) for feedback analysis.
 
 ## Requirements
 
@@ -48,11 +48,11 @@ Credence manages an event from registration through check-in, feedback and certi
    CREDENCE_APP_URL=http://localhost:3000
    CREDENCE_EMAIL_WEBHOOK_URL=your_google_apps_script_web_app_url
    CREDENCE_EMAIL_SHARED_SECRET=your_private_shared_secret
-   OPENAI_API_KEY=your_openai_api_key
-   OPENAI_FEEDBACK_MODEL=gpt-6-luna
+   GROQ_API_KEY=your_groq_api_key
+   GROQ_FEEDBACK_MODEL=openai/gpt-oss-120b
    ```
 
-   `OPENAI_API_KEY` is required only when generating AI feedback insights. Keep all secret values private and out of source archives.
+   `GROQ_API_KEY` is required only when generating AI feedback insights. Keep all secret values private and out of source archives.
 
 3. Apply database migrations using the direct Neon connection configured as `DATABASE_URL_UNPOOLED`:
 

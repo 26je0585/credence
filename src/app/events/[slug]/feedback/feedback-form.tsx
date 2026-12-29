@@ -194,8 +194,8 @@ export default function FeedbackForm({ slug }: Props) {
       >
         <strong>AI processing notice.</strong> By submitting feedback, you
         understand that your rating and written comment will be processed by
-        OpenAI when the organizer generates the event&apos;s AI feedback summary.
-        Your name and email address are not sent to OpenAI. Please do not include
+        Groq (an AI service provider) when the organizer generates the event&apos;s AI feedback summary.
+        Your name and email address are not sent to Groq. Please do not include
         sensitive personal information. You may choose not to submit feedback
         if you do not agree to this processing.
       </div>

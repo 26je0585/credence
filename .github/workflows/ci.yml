@@ -15,8 +15,8 @@ jobs:
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/credence
       DATABASE_URL_UNPOOLED: postgresql://postgres:postgres@localhost:5432/credence
-      OPENAI_API_KEY: ci-placeholder-not-used
-      OPENAI_FEEDBACK_MODEL: gpt-6-luna
+      GROQ_API_KEY: ci-placeholder-not-used
+      GROQ_FEEDBACK_MODEL: openai/gpt-oss-120b
       CREDENCE_APP_URL: http://localhost:3000
     steps:
       - name: Check out repository

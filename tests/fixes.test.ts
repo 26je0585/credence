@@ -448,8 +448,8 @@ test(
     assert.doesNotMatch(form, /type="checkbox"/);
     assert.doesNotMatch(form, /aiAnalysisConsent/);
     assert.match(form, /AI processing notice/);
-    assert.match(form, /processed by\s+OpenAI/);
-    assert.match(form, /name and email address are not sent to OpenAI/);
+    assert.match(form, /processed by\s+Groq/);
+    assert.match(form, /name and email address are not sent to Groq/);
 
     assert.match(submissionRoute, /aiAnalysisConsent:\s*true/);
     assert.doesNotMatch(submissionRoute, /parsed\.data\.aiAnalysisConsent/);

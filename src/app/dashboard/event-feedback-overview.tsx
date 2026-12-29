@@ -89,21 +89,26 @@ function EvidenceList({ items }: { items: Evidence[] }) {
   }
 
   return (
-    <div className="mt-3 space-y-2">
-      {items.map((item) => (
-        <blockquote
-          key={item.feedbackNumber}
-          className="rounded-lg border-l-2 border-blue-300 bg-slate-50 px-3 py-2"
-        >
-          <p className="text-xs leading-5 text-slate-600">
-            “{item.quote}”
-          </p>
-          <p className="mt-1 text-[10px] font-semibold text-slate-400">
-            Feedback response #{item.feedbackNumber}
-          </p>
-        </blockquote>
-      ))}
-    </div>
+    <details className="mt-3">
+      <summary className="cursor-pointer text-xs font-semibold text-slate-500">
+        View evidence ({items.length} responses)
+      </summary>
+      <div className="mt-2 space-y-2">
+        {items.map((item) => (
+          <blockquote
+            key={item.feedbackNumber}
+            className="rounded-lg border-l-2 border-blue-300 bg-slate-50 px-3 py-2"
+          >
+            <p className="text-xs leading-5 text-slate-600">
+              “{item.quote}”
+            </p>
+            <p className="mt-1 text-[10px] font-semibold text-slate-400">
+              Feedback response #{item.feedbackNumber}
+            </p>
+          </blockquote>
+        ))}
+      </div>
+    </details>
   );
 }
 
