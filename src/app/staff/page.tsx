@@ -1,6 +1,6 @@
 
 import Link from "next/link";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { redirect } from "next/navigation";
 
 import { db } from "@/db";
@@ -43,6 +43,7 @@ export default async function StaffDashboardPage() {
       and(
         eq(eventStaff.staffAccountId, staff.id),
         eq(checkInVerifications.response, "disputed"),
+        isNull(checkInVerifications.disputeResolution),
       ),
     )
     .orderBy(desc(checkInVerifications.respondedAt))

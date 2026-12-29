@@ -25,7 +25,10 @@ Run this checklist against a dedicated Neon test branch and the deployed preview
 - Scan one participant ticket twice; the second attempt must be rejected.
 - After a successful staff check-in, verify the participant receives one email containing Yes/No links. Opening either link must not save a response; the participant must explicitly confirm on the page.
 - Confirm Yes records `confirmed`; confirm No records `disputed` and alerts only the responsible staff account and the event organizer.
-- Confirm no response leaves attendance accepted without an alert, and a disputed response does not delete attendance or revoke a certificate.
+- Confirm no response leaves attendance accepted without an alert. A disputed response leaves attendance unchanged but blocks new certificate issuance until organizer review.
+- Clear a dispute and verify certificate issuance becomes available while the original participant response remains recorded as disputed.
+- Mark a dispute invalid and verify certificate issuance stays blocked and any existing certificate is revoked.
+- Verify reviewed disputes disappear from active organizer and staff alert lists.
 - Verify a response link cannot be reused and an expired link cannot change a record.
 
 ## Certificates, email and AI checks

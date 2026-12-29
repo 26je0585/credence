@@ -18,6 +18,7 @@ import { db } from "@/db";
 import {
   certificates,
   checkIns,
+  checkInVerifications,
   events,
   registrations,
 } from "@/db/schema";
@@ -29,6 +30,7 @@ import {
 } from "@/lib/certificate-text";
 import { getCurrentOrganizer } from "@/lib/auth";
 import { sendParticipantCertificateEmail } from "@/lib/ticket-email";
+import { getCertificateDisputeBlockReason } from "@/lib/certificate-dispute-eligibility";
 
 export const runtime = "nodejs";
 
@@ -436,6 +438,8 @@ export async function POST(request: NextRequest) {
         id: registrations.id,
         attendeeName: registrations.attendeeName,
         attendeeEmail: registrations.attendeeEmail,
+        verificationResponse: checkInVerifications.response,
+        disputeResolution: checkInVerifications.disputeResolution,
       })
       .from(registrations)
       .innerJoin(
@@ -444,6 +448,10 @@ export async function POST(request: NextRequest) {
           eq(checkIns.registrationId, registrations.id),
           eq(checkIns.eventId, event.id),
         ),
+      )
+      .leftJoin(
+        checkInVerifications,
+        eq(checkInVerifications.checkInId, checkIns.id),
       )
       .where(
         and(
@@ -460,6 +468,31 @@ export async function POST(request: NextRequest) {
             "This participant has not checked in and is not eligible for a certificate.",
         },
         { status: 400 },
+      );
+    }
+
+    const disputeBlockReason = getCertificateDisputeBlockReason(
+      participant.verificationResponse,
+      participant.disputeResolution,
+    );
+
+    if (disputeBlockReason === "review-required") {
+      return NextResponse.json(
+        {
+          error:
+            "This check-in has been disputed. The event organizer must review it before a certificate can be issued.",
+        },
+        { status: 409 },
+      );
+    }
+
+    if (disputeBlockReason === "invalid") {
+      return NextResponse.json(
+        {
+          error:
+            "The organizer marked this disputed check-in invalid. A certificate cannot be issued.",
+        },
+        { status: 409 },
       );
     }
 

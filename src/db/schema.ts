@@ -280,6 +280,15 @@ export const checkInVerifications = pgTable(
 
     respondedAt: timestamp("responded_at", { withTimezone: true }),
 
+    disputeResolution: varchar("dispute_resolution", { length: 16 }),
+
+    disputeResolvedAt: timestamp("dispute_resolved_at", { withTimezone: true }),
+
+    disputeResolvedBy: uuid("dispute_resolved_by").references(
+      () => organizers.id,
+      { onDelete: "set null" },
+    ),
+
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -302,6 +311,14 @@ export const checkInVerifications = pgTable(
         (${table.response} = 'pending' AND ${table.respondedAt} IS NULL AND ${table.tokenHash} IS NOT NULL)
         OR
         (${table.response} IN ('confirmed', 'disputed') AND ${table.respondedAt} IS NOT NULL AND ${table.tokenHash} IS NULL)
+      )`,
+    ),
+    check(
+      "check_in_verifications_dispute_resolution_state_check",
+      sql`(
+        (${table.disputeResolution} IS NULL AND ${table.disputeResolvedAt} IS NULL AND ${table.disputeResolvedBy} IS NULL)
+        OR
+        (${table.response} = 'disputed' AND ${table.disputeResolution} IN ('cleared', 'invalid') AND ${table.disputeResolvedAt} IS NOT NULL)
       )`,
     ),
   ],

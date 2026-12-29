@@ -134,6 +134,13 @@
             "when": 1798466294613,
             "tag": "0018_participant_checkin_verification",
             "breakpoints": true
+        },
+        {
+            "idx": 19,
+            "version": "7",
+            "when": 1798540000000,
+            "tag": "0019_checkin_dispute_review",
+            "breakpoints": true
         }
     ]
 }
